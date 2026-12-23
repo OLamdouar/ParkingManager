@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parking-service
+  labels:
+    app: parking-service
+spec:
+  # 1 seul pod tant que les données sont en mémoire : avec 2 pods, chaque pod
+  # aurait sa propre copie des données. On passera à plusieurs pods avec la base de données.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: parking-service
+  template:
+    metadata:
+      labels:
+        app: parking-service
+    spec:
+      containers:
+        - name: parking-service
+          image: krimo685/parking-service:1.0.0
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: parking-service
+  labels:
+    app: parking-service
+spec:
+  type: ClusterIP
+  selector:
+    app: parking-service
+  ports:
+    - port: 8000
+      targetPort: 8000
