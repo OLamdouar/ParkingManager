@@ -6,21 +6,35 @@ base de données (le reste de l'API ne changera pas).
 Pour réserver une place, ce service appelle le service Utilisateurs en REST
 afin de vérifier que l'utilisateur et son véhicule existent.
 """
+import json
+import logging
 import os
 import threading
+from datetime import datetime, timezone
 from enum import Enum
 from itertools import count
 from typing import Optional
 
 import httpx
+import redis
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(message)s")
+logger = logging.getLogger("parking")
 
 # Adresse du service Utilisateurs. Dans Kubernetes : http://user-service:8001
 USER_SERVICE_URL = os.getenv("USER_SERVICE_URL", "http://localhost:8001")
 USER_SERVICE_TIMEOUT = float(os.getenv("USER_SERVICE_TIMEOUT", "3"))
 
-app = FastAPI(title="Parking Service", version="1.1.0")
+# Redis sert de bus d'événements. Dans Kubernetes : redis://redis:6379/0
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+app = FastAPI(title="Parking Service", version="1.2.0")
+
+# Événements publiés par ce service (un canal Redis par type d'événement)
+EVENT_RESERVATION_CREATED = "reservation.created"
+EVENT_RESERVATION_CANCELLED = "reservation.cancelled"
 
 
 class VehicleType(str, Enum):
@@ -124,6 +138,52 @@ def fetch_user_vehicles(user_id: int) -> list[dict]:
             status_code=502, detail="Réponse inattendue du service Utilisateurs"
         )
     return response.json()
+
+
+_redis_client: Optional[redis.Redis] = None
+
+
+def _get_redis() -> redis.Redis:
+    global _redis_client
+    if _redis_client is None:
+        _redis_client = redis.Redis.from_url(
+            REDIS_URL, socket_connect_timeout=1, socket_timeout=1
+        )
+    return _redis_client
+
+
+def publish_event(event_type: str, data: dict) -> None:
+    """Publie un événement sur Redis (canal = type de l'événement).
+
+    Si Redis est indisponible, on journalise l'erreur mais on ne fait pas échouer
+    la réservation : le service Parkings doit continuer à fonctionner sans les
+    notifications.
+    """
+    payload = {
+        "event": event_type,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        **data,
+    }
+    try:
+        receivers = _get_redis().publish(event_type, json.dumps(payload))
+        logger.info("Événement %s publié (%s abonné(s))", event_type, receivers)
+    except redis.RedisError as exc:
+        logger.warning("Événement %s non publié (Redis indisponible) : %s", event_type, exc)
+
+
+def _event_data(reservation: "Reservation") -> dict:
+    parking = parkings.get(reservation.parking_id)
+    return {
+        "reservation_id": reservation.id,
+        "parking_id": reservation.parking_id,
+        "parking_name": parking.name if parking else None,
+        "spot_id": reservation.spot_id,
+        "spot_number": reservation.spot_number,
+        "user_id": reservation.user_id,
+        "vehicle_id": reservation.vehicle_id,
+        "plate": reservation.plate,
+        "vehicle_type": reservation.vehicle_type.value,
+    }
 
 
 @app.get("/health")
@@ -250,6 +310,10 @@ def create_reservation(parking_id: int, data: ReservationIn) -> Reservation:
             vehicle_type=vehicle_type,
         )
         reservations[reservation.id] = reservation
+        event = _event_data(reservation)
+
+    # 3. Événement publié après la section critique (l'appel réseau ne bloque pas le verrou).
+    publish_event(EVENT_RESERVATION_CREATED, event)
     return reservation
 
 
@@ -270,3 +334,5 @@ def cancel_reservation(reservation_id: int) -> None:
             raise HTTPException(status_code=404, detail="Réservation introuvable")
         if reservation.spot_id in spots:
             spots[reservation.spot_id].status = SpotStatus.free
+        event = _event_data(reservation)
+    publish_event(EVENT_RESERVATION_CANCELLED, event)

@@ -1,5 +1,6 @@
 # Gateway : point d'entrée unique du cluster (NGINX Ingress Controller).
 # /parkings, /spots et /reservations -> parking-service ; /users et /vehicles -> user-service
+# /notifications -> notification-service
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -30,6 +31,13 @@ spec:
                 name: parking-service
                 port:
                   number: 8000
+          - path: /notifications
+            pathType: Prefix
+            backend:
+              service:
+                name: notification-service
+                port:
+                  number: 8002
           - path: /users
             pathType: Prefix
             backend:
