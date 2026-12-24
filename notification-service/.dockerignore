@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.git/
+.gitignore
+.env
+tests/
+pytest.ini
+requirements-dev.txt
+README.md
+Dockerfile
+.dockerignore
