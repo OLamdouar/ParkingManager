@@ -18,9 +18,13 @@ spec:
     spec:
       containers:
         - name: parking-service
-          image: krimo685/parking-service:1.0.0
+          image: krimo685/parking-service:1.1.0
           ports:
             - containerPort: 8000
+          env:
+            # Adresse du service Utilisateurs dans le cluster (DNS interne de Kubernetes)
+            - name: USER_SERVICE_URL
+              value: "http://user-service:8001"
           readinessProbe:
             httpGet:
               path: /health
