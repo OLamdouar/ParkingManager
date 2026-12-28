@@ -1,14 +1,8 @@
 from fastapi.testclient import TestClient
 
 from src.main import app
-from src.store import users, vehicles
 
 client = TestClient(app)
-
-
-def setup_function():
-    users.clear()
-    vehicles.clear()
 
 
 def make_user(name="Omar", email="omar@example.com"):
@@ -66,9 +60,11 @@ def test_vehicle_for_unknown_user_returns_404():
 
 def test_delete_user_removes_vehicles():
     uid = make_user().json()["id"]
-    client.post(f"/users/{uid}/vehicles", json={"plate": "AB-123-CD", "vehicle_type": "car"})
+    vid = client.post(
+        f"/users/{uid}/vehicles", json={"plate": "AB-123-CD", "vehicle_type": "car"}
+    ).json()["id"]
     assert client.delete(f"/users/{uid}").status_code == 204
-    assert len(vehicles) == 0
+    assert client.get(f"/vehicles/{vid}").status_code == 404
 
 
 def test_delete_vehicle():
@@ -113,3 +109,7 @@ def test_list_users_pagination():
     assert [u["id"] for u in page] == ids[1:3]
     assert len(client.get("/users").json()) == 4
     assert client.get("/users", params={"limit": 0}).status_code == 422
+
+
+def test_id_too_large_for_the_database_returns_422():
+    assert client.get("/users/99999999999999").status_code == 422

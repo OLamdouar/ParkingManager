@@ -1,50 +1,59 @@
 """Logique métier des utilisateurs."""
 from typing import Optional
 
-from src import store
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+
+from src.db import Session, paginate
 from src.errors import ConflictError, NotFoundError
+from src.models import UserRow
 from src.schemas import User, UserIn, UserUpdate
 
-
-def _check_email_available(email: str, ignore_user_id: Optional[int] = None) -> None:
-    if any(u.email == email and u.id != ignore_user_id for u in store.users.values()):
-        raise ConflictError("Email déjà utilisé")
+# L'unicité de l'email est garantie par la base, même avec des requêtes simultanées.
+EMAIL_TAKEN = "Email déjà utilisé"
 
 
 def create_user(data: UserIn) -> User:
-    with store.lock:
-        _check_email_available(data.email)
-        user = User(id=next(store.user_ids), **data.model_dump())
-        store.users[user.id] = user
-        return user
+    try:
+        with Session.begin() as db:
+            row = UserRow(**data.model_dump())
+            db.add(row)
+            db.flush()
+            return User.model_validate(row)
+    except IntegrityError as exc:
+        raise ConflictError(EMAIL_TAKEN) from exc
 
 
-def list_users() -> list[User]:
-    with store.lock:
-        return list(store.users.values())
+def list_users(limit: Optional[int] = None, offset: int = 0) -> list[User]:
+    with Session() as db:
+        query = paginate(select(UserRow).order_by(UserRow.id), limit, offset)
+        return [User.model_validate(row) for row in db.scalars(query)]
 
 
 def get_user(user_id: int) -> User:
-    user = store.users.get(user_id)
-    if user is None:
-        raise NotFoundError("Utilisateur introuvable")
-    return user
+    with Session() as db:
+        row = db.get(UserRow, user_id)
+        if row is None:
+            raise NotFoundError("Utilisateur introuvable")
+        return User.model_validate(row)
 
 
 def update_user(user_id: int, data: UserUpdate) -> User:
-    changes = data.model_dump(exclude_unset=True)
-    with store.lock:
-        user = get_user(user_id)
-        if "email" in changes:
-            _check_email_available(changes["email"], ignore_user_id=user_id)
-        store.users[user_id] = user.model_copy(update=changes)
-        return store.users[user_id]
+    try:
+        with Session.begin() as db:
+            row = db.get(UserRow, user_id)
+            if row is None:
+                raise NotFoundError("Utilisateur introuvable")
+            for field, value in data.model_dump(exclude_unset=True).items():
+                setattr(row, field, value)
+            db.flush()
+            return User.model_validate(row)
+    except IntegrityError as exc:
+        raise ConflictError(EMAIL_TAKEN) from exc
 
 
 def delete_user(user_id: int) -> None:
-    """Supprime l'utilisateur et tous ses véhicules."""
-    with store.lock:
-        get_user(user_id)
-        del store.users[user_id]
-        for vid in [v.id for v in store.vehicles.values() if v.user_id == user_id]:
-            del store.vehicles[vid]
+    """Supprime l'utilisateur ; la base supprime aussi ses véhicules (ON DELETE CASCADE)."""
+    with Session.begin() as db:
+        if db.execute(delete(UserRow).where(UserRow.id == user_id)).rowcount == 0:
+            raise NotFoundError("Utilisateur introuvable")

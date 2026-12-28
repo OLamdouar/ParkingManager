@@ -6,14 +6,11 @@ from src.grpc_server import start_server
 from src.schemas import UserIn, VehicleIn
 from src.services.users import create_user
 from src.services.vehicles import add_vehicle
-from src.store import users, vehicles
 
 
 @pytest.fixture
 def stub():
     """Client relié à un vrai serveur gRPC sur un port libre."""
-    users.clear()
-    vehicles.clear()
     server, port = start_server(0)
     with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
         yield user_pb2_grpc.UserServiceStub(channel)

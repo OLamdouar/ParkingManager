@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from src.routes.common import Limit, Offset, errors, paginate
+from src.routes.common import Limit, Offset, errors
 from src.schemas import User, UserIn, UserUpdate
 from src.services import users as service
 
@@ -17,7 +17,7 @@ def create_user(data: UserIn) -> User:
 
 @router.get("", summary="Lister les utilisateurs")
 def list_users(limit: Limit = None, offset: Offset = 0) -> list[User]:
-    return paginate(service.list_users(), limit, offset)
+    return service.list_users(limit, offset)
 
 
 @router.get("/{user_id}", summary="Détail d'un utilisateur", responses=errors(NOT_FOUND))

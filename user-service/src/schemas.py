@@ -3,7 +3,7 @@ import re
 from enum import Enum
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -37,6 +37,8 @@ class UserUpdate(BaseModel):
 
 
 class User(UserIn):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
 
 
@@ -51,5 +53,7 @@ class VehicleIn(BaseModel):
 
 
 class Vehicle(VehicleIn):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     user_id: int

@@ -1,12 +1,12 @@
 """Serveur gRPC : l'API interne, appelée par les autres services.
 
-Il tourne dans le même processus que l'API REST, car les deux partagent les
-données en mémoire de `store.py`.
+Il tourne dans le même processus que l'API REST et utilise la même logique métier.
 """
 import logging
 from concurrent import futures
 
 import grpc
+from sqlalchemy.exc import OperationalError
 
 from src.errors import NotFoundError
 from src.generated import user_pb2, user_pb2_grpc
@@ -29,6 +29,8 @@ class UserServicer(user_pb2_grpc.UserServiceServicer):
             found = vehicles.list_vehicles(request.user_id)
         except NotFoundError as exc:
             context.abort(grpc.StatusCode.NOT_FOUND, exc.detail)
+        except OperationalError:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Base de données indisponible")
         return user_pb2.ListVehiclesResponse(
             vehicles=[
                 user_pb2.Vehicle(
