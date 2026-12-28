@@ -31,6 +31,7 @@ Documentation interactive : http://localhost:8000/docs
 ## Lancer en local (sans Docker)
 
 ```bash
+docker compose up -d parking-db user-service redis     # à lancer à la racine du projet
 python -m venv .venv
 source .venv/bin/activate        
 pip install -r requirements-dev.txt
@@ -42,7 +43,7 @@ uvicorn src.main:app --reload
 
 ```bash
 docker build -t parking-service:1.0.0 .
-docker run -d -p 8000:8000 --name parking parking-service:1.0.0
+docker compose up -d parking-service     # avec sa base et les services dont il dépend
 curl http://localhost:8000/health
 ```
 
