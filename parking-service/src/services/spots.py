@@ -2,7 +2,7 @@
 from typing import Optional
 
 from src import store
-from src.errors import NotFoundError
+from src.errors import ConflictError, NotFoundError
 from src.schemas import Spot, SpotStatus, VehicleType
 from src.services.parkings import get_parking
 
@@ -33,5 +33,10 @@ def get_spot(spot_id: int) -> Spot:
 def update_status(spot_id: int, status: SpotStatus) -> Spot:
     with store.lock:
         spot = get_spot(spot_id)
+        # Libérer une place encore réservée permettrait de l'attribuer deux fois.
+        if status == SpotStatus.free and any(
+            r.spot_id == spot_id for r in store.reservations.values()
+        ):
+            raise ConflictError("Place réservée : annulez d'abord la réservation")
         spot.status = status
         return spot

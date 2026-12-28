@@ -1,5 +1,6 @@
 """Modèles Pydantic : corps des requêtes et des réponses."""
 from enum import Enum
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 
@@ -15,15 +16,39 @@ class SpotStatus(str, Enum):
     reserved = "reserved"
 
 
+Name = Annotated[str, Field(min_length=1, max_length=100)]
+Address = Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class ParkingIn(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    address: str = Field(min_length=1, max_length=200)
+    name: Name
+    address: Address
     car_spots: int = Field(ge=0, le=1000, default=0)
     motorcycle_spots: int = Field(ge=0, le=1000, default=0)
 
 
 class Parking(ParkingIn):
     id: int
+
+
+class ParkingUpdate(BaseModel):
+    """Champs modifiables ; ceux qui sont absents restent inchangés.
+
+    Le nombre de places n'est pas modifiable : des réservations peuvent y être liées.
+    """
+
+    name: Name = None
+    address: Address = None
+
+
+class SpotCount(BaseModel):
+    total: int = 0
+    free: int = 0
+
+
+class Availability(BaseModel):
+    parking_id: int
+    availability: dict[VehicleType, SpotCount]
 
 
 class Spot(BaseModel):

@@ -1,7 +1,16 @@
 """Logique métier des parkings."""
 from src import store
 from src.errors import NotFoundError
-from src.schemas import Parking, ParkingIn, Spot, SpotStatus, VehicleType
+from src.schemas import (
+    Availability,
+    Parking,
+    ParkingIn,
+    ParkingUpdate,
+    Spot,
+    SpotCount,
+    SpotStatus,
+    VehicleType,
+)
 
 
 def _create_spots(parking: Parking) -> None:
@@ -42,6 +51,15 @@ def get_parking(parking_id: int) -> Parking:
     return parking
 
 
+def update_parking(parking_id: int, data: ParkingUpdate) -> Parking:
+    with store.lock:
+        parking = get_parking(parking_id)
+        store.parkings[parking_id] = parking.model_copy(
+            update=data.model_dump(exclude_unset=True)
+        )
+        return store.parkings[parking_id]
+
+
 def delete_parking(parking_id: int) -> None:
     """Supprime le parking, ses places et ses réservations."""
     with store.lock:
@@ -55,13 +73,13 @@ def delete_parking(parking_id: int) -> None:
             del store.reservations[res_id]
 
 
-def get_availability(parking_id: int) -> dict:
-    summary = {t.value: {"total": 0, "free": 0} for t in VehicleType}
+def get_availability(parking_id: int) -> Availability:
+    summary = {t: SpotCount() for t in VehicleType}
     with store.lock:
         get_parking(parking_id)
         for s in store.spots.values():
             if s.parking_id == parking_id:
-                summary[s.vehicle_type.value]["total"] += 1
+                summary[s.vehicle_type].total += 1
                 if s.status == SpotStatus.free:
-                    summary[s.vehicle_type.value]["free"] += 1
-    return {"parking_id": parking_id, "availability": summary}
+                    summary[s.vehicle_type].free += 1
+    return Availability(parking_id=parking_id, availability=summary)

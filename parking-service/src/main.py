@@ -13,7 +13,7 @@ from src.routes import health, parkings, reservations, spots
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(message)s")
 
-app = FastAPI(title="Parking Service", version="1.2.0")
+app = FastAPI(title="Parking Service", version="1.3.0")
 
 register_error_handlers(app)
 app.include_router(health.router)

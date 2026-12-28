@@ -71,6 +71,13 @@ def create_reservation(parking_id: int, data: ReservationIn) -> Reservation:
     return reservation
 
 
+def get_reservation(reservation_id: int) -> Reservation:
+    reservation = store.reservations.get(reservation_id)
+    if reservation is None:
+        raise NotFoundError("Réservation introuvable")
+    return reservation
+
+
 def list_reservations(user_id: Optional[int] = None) -> list[Reservation]:
     with store.lock:
         return [
@@ -80,12 +87,17 @@ def list_reservations(user_id: Optional[int] = None) -> list[Reservation]:
         ]
 
 
+def list_parking_reservations(parking_id: int) -> list[Reservation]:
+    with store.lock:
+        get_parking(parking_id)
+        return [r for r in store.reservations.values() if r.parking_id == parking_id]
+
+
 def cancel_reservation(reservation_id: int) -> None:
     """Annule une réservation et libère la place."""
     with store.lock:
-        reservation = store.reservations.pop(reservation_id, None)
-        if reservation is None:
-            raise NotFoundError("Réservation introuvable")
+        reservation = get_reservation(reservation_id)
+        del store.reservations[reservation_id]
         if reservation.spot_id in store.spots:
             store.spots[reservation.spot_id].status = SpotStatus.free
         event = _event_data(reservation)

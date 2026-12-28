@@ -192,3 +192,30 @@ def test_concurrent_reservations_never_share_a_spot(monkeypatch):
     assert len(successes) == 5
     assert results.count(409) == 15
     assert len({r.spot_id for r in successes}) == 5
+
+
+def test_get_reservation(fake_user_service):
+    pid = make_parking()
+    reservation = reserve(pid).json()
+    assert client.get(f"/reservations/{reservation['id']}").json() == reservation
+    assert client.get("/reservations/999999").status_code == 404
+
+
+def test_list_reservations_of_a_parking(fake_user_service):
+    first, second = make_parking(), make_parking()
+    reserve(first, user_id=1, vehicle_id=1)
+    reserve(second, user_id=2, vehicle_id=3)
+    listed = client.get(f"/parkings/{first}/reservations").json()
+    assert [r["vehicle_id"] for r in listed] == [1]
+    assert client.get("/parkings/999999/reservations").status_code == 404
+
+
+def test_reserved_spot_cannot_be_freed_without_cancelling(fake_user_service):
+    pid = make_parking(car_spots=1, motorcycle_spots=0)
+    reservation = reserve(pid).json()
+    spot_url = f"/spots/{reservation['spot_id']}"
+    assert client.patch(spot_url, json={"status": "free"}).status_code == 409
+    assert client.patch(spot_url, json={"status": "occupied"}).status_code == 200
+    assert reserve(pid, user_id=2, vehicle_id=3).status_code == 409
+    client.delete(f"/reservations/{reservation['id']}")
+    assert client.get(spot_url).json()["status"] == "free"

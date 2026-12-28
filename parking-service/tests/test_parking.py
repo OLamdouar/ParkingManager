@@ -59,3 +59,31 @@ def test_delete_parking_removes_spots():
 def test_validation_rejects_negative_spots():
     r = client.post("/parkings", json={"name": "X", "address": "Y", "car_spots": -1})
     assert r.status_code == 422
+
+
+def test_update_parking_changes_only_given_fields():
+    parking = client.post(
+        "/parkings", json={"name": "Centre", "address": "1 rue A", "car_spots": 2}
+    ).json()
+    r = client.patch(f"/parkings/{parking['id']}", json={"name": "Centre-ville"})
+    assert r.status_code == 200
+    assert r.json() == {**parking, "name": "Centre-ville"}
+    assert client.patch(f"/parkings/{parking['id']}", json={"name": None}).status_code == 422
+    assert client.patch("/parkings/999", json={"name": "X"}).status_code == 404
+
+
+def test_get_spot():
+    pid = client.post(
+        "/parkings", json={"name": "X", "address": "Y", "car_spots": 1}
+    ).json()["id"]
+    spot = client.get(f"/parkings/{pid}/spots").json()[0]
+    assert client.get(f"/spots/{spot['id']}").json() == spot
+    assert client.get("/spots/999999").status_code == 404
+
+
+def test_list_spots_pagination():
+    pid = client.post(
+        "/parkings", json={"name": "X", "address": "Y", "car_spots": 5}
+    ).json()["id"]
+    page = client.get(f"/parkings/{pid}/spots", params={"limit": 2, "offset": 1}).json()
+    assert [s["number"] for s in page] == [2, 3]
