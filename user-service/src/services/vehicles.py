@@ -23,7 +23,14 @@ def list_vehicles(user_id: int) -> list[Vehicle]:
         return [v for v in store.vehicles.values() if v.user_id == user_id]
 
 
+def get_vehicle(vehicle_id: int) -> Vehicle:
+    vehicle = store.vehicles.get(vehicle_id)
+    if vehicle is None:
+        raise NotFoundError("Véhicule introuvable")
+    return vehicle
+
+
 def delete_vehicle(vehicle_id: int) -> None:
     with store.lock:
-        if store.vehicles.pop(vehicle_id, None) is None:
-            raise NotFoundError("Véhicule introuvable")
+        get_vehicle(vehicle_id)
+        del store.vehicles[vehicle_id]

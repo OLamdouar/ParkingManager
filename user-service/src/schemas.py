@@ -1,10 +1,22 @@
 """Modèles Pydantic : corps des requêtes et des réponses."""
 import re
 from enum import Enum
+from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _normalize_email(v: str) -> str:
+    v = v.strip().lower()
+    if not EMAIL_RE.match(v):
+        raise ValueError("email invalide")
+    return v
+
+
+Name = Annotated[str, Field(min_length=1, max_length=100)]
+Email = Annotated[str, Field(max_length=200), AfterValidator(_normalize_email)]
 
 
 class VehicleType(str, Enum):
@@ -13,16 +25,15 @@ class VehicleType(str, Enum):
 
 
 class UserIn(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    email: str = Field(max_length=200)
+    name: Name
+    email: Email
 
-    @field_validator("email")
-    @classmethod
-    def check_email(cls, v: str) -> str:
-        v = v.strip().lower()
-        if not EMAIL_RE.match(v):
-            raise ValueError("email invalide")
-        return v
+
+class UserUpdate(BaseModel):
+    """Champs modifiables ; ceux qui sont absents restent inchangés."""
+
+    name: Name = None
+    email: Email = None
 
 
 class User(UserIn):

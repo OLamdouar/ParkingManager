@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from src.errors import register_error_handlers
 from src.routes import health, users, vehicles
 
-app = FastAPI(title="User Service", version="1.0.0")
+app = FastAPI(title="User Service", version="1.1.0")
 
 register_error_handlers(app)
 app.include_router(health.router)
