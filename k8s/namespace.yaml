@@ -1,0 +1,5 @@
+# Toute l'application vit dans son propre namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: parking-manager
