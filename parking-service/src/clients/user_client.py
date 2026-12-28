@@ -1,21 +1,66 @@
-"""Client REST du service Utilisateurs."""
-import httpx
+"""Client gRPC du service Utilisateurs (contrat : proto/user.proto)."""
+import threading
+from typing import Optional
+
+import grpc
 
 from src import config
 from src.errors import NotFoundError, UpstreamError, UpstreamUnavailableError
+from src.generated import user_pb2, user_pb2_grpc
+from src.schemas import VehicleType
+
+VEHICLE_TYPES = {
+    user_pb2.VEHICLE_TYPE_CAR: VehicleType.car,
+    user_pb2.VEHICLE_TYPE_MOTORCYCLE: VehicleType.motorcycle,
+}
+
+# Par défaut, gRPC peut attendre jusqu'à 2 minutes avant de retenter une connexion
+# perdue. On réessaie vite pour repartir dès que le service Utilisateurs revient,
+# même si son adresse IP a changé (conteneur recréé).
+CHANNEL_OPTIONS = [
+    ("grpc.initial_reconnect_backoff_ms", 500),
+    ("grpc.max_reconnect_backoff_ms", 2000),
+    ("grpc.dns_min_time_between_resolutions_ms", 1000),
+]
+
+_channel: Optional[grpc.Channel] = None
+_channel_lock = threading.Lock()
+
+
+def get_channel() -> grpc.Channel:
+    """Connexion partagée : elle est réutilisée par tous les appels."""
+    global _channel
+    with _channel_lock:
+        if _channel is None:
+            _channel = grpc.insecure_channel(
+                config.USER_SERVICE_GRPC_ADDR, options=CHANNEL_OPTIONS
+            )
+        return _channel
 
 
 def fetch_user_vehicles(user_id: int) -> list[dict]:
-    """Appel REST au service Utilisateurs : GET /users/{id}/vehicles."""
+    """Appel gRPC au service Utilisateurs : UserService.ListVehicles."""
+    stub = user_pb2_grpc.UserServiceStub(get_channel())
     try:
-        response = httpx.get(
-            f"{config.USER_SERVICE_URL}/users/{user_id}/vehicles",
+        response = stub.ListVehicles(
+            user_pb2.ListVehiclesRequest(user_id=user_id),
             timeout=config.USER_SERVICE_TIMEOUT,
         )
-    except httpx.RequestError as exc:
-        raise UpstreamUnavailableError("Service Utilisateurs indisponible") from exc
-    if response.status_code == 404:
-        raise NotFoundError("Utilisateur introuvable")
-    if response.status_code != 200:
-        raise UpstreamError("Réponse inattendue du service Utilisateurs")
-    return response.json()
+    except grpc.RpcError as exc:
+        if exc.code() == grpc.StatusCode.NOT_FOUND:
+            raise NotFoundError("Utilisateur introuvable") from exc
+        if exc.code() in (
+            grpc.StatusCode.UNAVAILABLE,
+            grpc.StatusCode.DEADLINE_EXCEEDED,
+        ):
+            raise UpstreamUnavailableError("Service Utilisateurs indisponible") from exc
+        raise UpstreamError("Réponse inattendue du service Utilisateurs") from exc
+    return [
+        {
+            "id": v.id,
+            "user_id": v.user_id,
+            "plate": v.plate,
+            "vehicle_type": VEHICLE_TYPES.get(v.vehicle_type),
+        }
+        for v in response.vehicles
+    ]

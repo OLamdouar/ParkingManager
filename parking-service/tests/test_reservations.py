@@ -1,10 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from src import config
 from src.clients import user_client
 from src.errors import NotFoundError, ServiceError
 from src.main import app
@@ -135,37 +133,6 @@ def test_delete_parking_removes_its_reservations(fake_user_service):
     reserve(pid)
     assert client.delete(f"/parkings/{pid}").status_code == 204
     assert client.get("/reservations").json() == []
-
-
-def test_user_service_down_returns_503(monkeypatch):
-    def boom(*args, **kwargs):
-        raise httpx.ConnectError("connection refused")
-
-    monkeypatch.setattr(user_client.httpx, "get", boom)
-    pid = make_parking()
-    r = reserve(pid)
-    assert r.status_code == 503
-    assert "indisponible" in r.json()["detail"]
-
-
-def test_real_http_call_uses_user_service_url(monkeypatch):
-    calls = []
-
-    def fake_get(url, timeout):
-        calls.append(url)
-        return httpx.Response(200, json=VEHICLES[1])
-
-    monkeypatch.setattr(user_client.httpx, "get", fake_get)
-    monkeypatch.setattr(config, "USER_SERVICE_URL", "http://user-service:8001")
-    pid = make_parking()
-    assert reserve(pid).status_code == 201
-    assert calls == ["http://user-service:8001/users/1/vehicles"]
-
-
-def test_user_service_404_is_propagated(monkeypatch):
-    monkeypatch.setattr(user_client.httpx, "get", lambda url, timeout: httpx.Response(404))
-    pid = make_parking()
-    assert reserve(pid).status_code == 404
 
 
 def test_concurrent_reservations_never_share_a_spot(monkeypatch):

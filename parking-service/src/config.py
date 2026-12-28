@@ -1,8 +1,8 @@
 """Configuration lue dans les variables d'environnement."""
 import os
 
-# Adresse du service Utilisateurs. Dans Docker Compose et Kubernetes : http://user-service:8001
-USER_SERVICE_URL = os.getenv("USER_SERVICE_URL", "http://localhost:8001")
+# Adresse gRPC du service Utilisateurs (sans http://). Dans Docker Compose : user-service:50051
+USER_SERVICE_GRPC_ADDR = os.getenv("USER_SERVICE_GRPC_ADDR", "localhost:50051")
 USER_SERVICE_TIMEOUT = float(os.getenv("USER_SERVICE_TIMEOUT", "3"))
 
 # Redis sert de bus d'événements. Dans Docker Compose et Kubernetes : redis://redis:6379/0

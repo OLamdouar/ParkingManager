@@ -3,7 +3,7 @@ from typing import Optional
 
 from src import store
 from src.clients import event_bus, user_client
-from src.errors import ConflictError, NotFoundError
+from src.errors import ConflictError, NotFoundError, UpstreamError
 from src.schemas import Reservation, ReservationIn, SpotStatus, VehicleType
 from src.services.parkings import get_parking
 
@@ -27,12 +27,14 @@ def create_reservation(parking_id: int, data: ReservationIn) -> Reservation:
     """Réserve une place libre du bon type pour le véhicule d'un utilisateur."""
     get_parking(parking_id)
 
-    # 1. Appel REST au service Utilisateurs (fait avant de prendre le verrou,
+    # 1. Appel gRPC au service Utilisateurs (fait avant de prendre le verrou,
     #    pour ne pas bloquer les autres réservations pendant l'appel réseau).
     vehicles = user_client.fetch_user_vehicles(data.user_id)
     vehicle = next((v for v in vehicles if v["id"] == data.vehicle_id), None)
     if vehicle is None:
         raise NotFoundError("Véhicule introuvable pour cet utilisateur")
+    if vehicle["vehicle_type"] is None:
+        raise UpstreamError("Type de véhicule inconnu")
     vehicle_type = VehicleType(vehicle["vehicle_type"])
 
     # 2. Choix et réservation de la place : section critique protégée par le verrou.
