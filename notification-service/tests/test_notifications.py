@@ -107,3 +107,18 @@ def test_listener_survives_redis_outage(monkeypatch):
     finally:
         stop.set()
         thread.join(timeout=3)
+
+
+def test_get_notification():
+    n = handle_event("reservation.created", json.dumps(CREATED))
+    assert client.get(f"/notifications/{n.id}").json() == n.model_dump()
+    assert client.get("/notifications/999999").status_code == 404
+
+
+def test_filter_by_event_and_pagination():
+    for event in ("reservation.created", "reservation.cancelled", "reservation.created"):
+        handle_event(event, json.dumps({**CREATED, "event": event}))
+    created = client.get("/notifications", params={"event": "reservation.created"}).json()
+    assert len(created) == 2
+    page = client.get("/notifications", params={"limit": 1, "offset": 1}).json()
+    assert [n["event"] for n in page] == ["reservation.cancelled"]

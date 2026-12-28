@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from src.errors import register_error_handlers
 from src.routes import health, notifications
 from src.services.listener import listen_forever
 
@@ -24,7 +25,8 @@ async def lifespan(app: FastAPI):
     stop_event.set()
 
 
-app = FastAPI(title="Notification Service", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Notification Service", version="1.1.0", lifespan=lifespan)
 
+register_error_handlers(app)
 app.include_router(health.router)
 app.include_router(notifications.router)

@@ -4,6 +4,7 @@ import logging
 from typing import Optional
 
 from src import config, store
+from src.errors import NotFoundError
 from src.schemas import Notification
 
 logger = logging.getLogger("notification")
@@ -45,9 +46,21 @@ def handle_event(channel: str, raw: str) -> Optional[Notification]:
     return notification
 
 
-def list_notifications(user_id: Optional[int] = None) -> list[Notification]:
+def list_notifications(
+    user_id: Optional[int] = None, event: Optional[str] = None
+) -> list[Notification]:
     with store.lock:
-        result = list(store.notifications)
-    if user_id is not None:
-        result = [n for n in result if n.user_id == user_id]
-    return result
+        return [
+            n
+            for n in store.notifications
+            if (user_id is None or n.user_id == user_id)
+            and (event is None or n.event == event)
+        ]
+
+
+def get_notification(notification_id: int) -> Notification:
+    with store.lock:
+        for n in store.notifications:
+            if n.id == notification_id:
+                return n
+    raise NotFoundError("Notification introuvable")
