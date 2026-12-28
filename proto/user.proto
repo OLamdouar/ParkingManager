@@ -1,0 +1,31 @@
+// Contrat gRPC du service Utilisateurs, utilisé par les autres services.
+// Après une modification : python scripts/generate_protos.py
+syntax = "proto3";
+
+package parkingmanager.user.v1;
+
+service UserService {
+  // Renvoie NOT_FOUND si l'utilisateur n'existe pas.
+  rpc ListVehicles(ListVehiclesRequest) returns (ListVehiclesResponse);
+}
+
+enum VehicleType {
+  VEHICLE_TYPE_UNSPECIFIED = 0;
+  VEHICLE_TYPE_CAR = 1;
+  VEHICLE_TYPE_MOTORCYCLE = 2;
+}
+
+message Vehicle {
+  int64 id = 1;
+  int64 user_id = 2;
+  string plate = 3;
+  VehicleType vehicle_type = 4;
+}
+
+message ListVehiclesRequest {
+  int64 user_id = 1;
+}
+
+message ListVehiclesResponse {
+  repeated Vehicle vehicles = 1;
+}

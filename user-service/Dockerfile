@@ -15,7 +15,8 @@ COPY src ./src
 RUN useradd --create-home appuser
 USER appuser
 
-EXPOSE 8001
+# 8001 : API REST, 50051 : gRPC (appels des autres services)
+EXPOSE 8001 50051
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')" || exit 1

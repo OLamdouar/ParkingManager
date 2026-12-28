@@ -20,7 +20,6 @@ def add_vehicle(user_id: int, data: VehicleIn) -> Vehicle:
     return service.add_vehicle(user_id, data)
 
 
-# Pas de pagination : le service Parkings a besoin de la liste complète.
 @router.get(
     "/users/{user_id}/vehicles",
     summary="Lister les véhicules d'un utilisateur",
