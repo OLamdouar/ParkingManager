@@ -4,6 +4,17 @@
 # Les ports ne sont ouverts que sur cette machine et sont modifiables, ex. GATEWAY_PORT=9000.
 name: parking-manager
 
+# Une base par service, chacune sur un réseau privé : seul son service peut la joindre.
+# Mots de passe de développement uniquement.
+x-postgres: &postgres
+  image: postgres:17-alpine
+  healthcheck:
+    # -h : ignore le serveur temporaire que l'image lance pendant l'initialisation
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+
 services:
   redis:
     image: redis:7-alpine
@@ -15,10 +26,47 @@ services:
       timeout: 3s
       retries: 5
 
+  user-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: user_service
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: users
+    ports:
+      - "127.0.0.1:${USER_DB_PORT:-5433}:5432"
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+    networks: [user-data]
+
+  parking-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: parking_service
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: parkings
+    ports:
+      - "127.0.0.1:${PARKING_DB_PORT:-5434}:5432"
+    volumes:
+      - parking-db-data:/var/lib/postgresql/data
+    networks: [parking-data]
+
+  notification-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: notification_service
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: notifications
+    ports:
+      - "127.0.0.1:${NOTIFICATION_DB_PORT:-5435}:5432"
+    volumes:
+      - notification-db-data:/var/lib/postgresql/data
+    networks: [notification-data]
+
   user-service:
     build: ./user-service
     command: uvicorn src.main:app --host 0.0.0.0 --port 8001 --reload --reload-dir src
     environment:
+      DATABASE_URL: postgresql+psycopg://user_service:dev@user-db:5432/users
       # Docker Desktop (Windows / macOS) ne transmet pas toujours les événements de fichiers
       WATCHFILES_FORCE_POLLING: "true"
     ports:
@@ -26,6 +74,10 @@ services:
       - "127.0.0.1:${USER_SERVICE_GRPC_PORT:-50051}:50051"
     volumes:
       - ./user-service/src:/app/src:ro
+    networks: [default, user-data]
+    depends_on:
+      user-db:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 5s
@@ -36,6 +88,7 @@ services:
     build: ./parking-service
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir src
     environment:
+      DATABASE_URL: postgresql+psycopg://parking_service:dev@parking-db:5432/parkings
       USER_SERVICE_GRPC_ADDR: user-service:50051
       REDIS_URL: redis://redis:6379/0
       WATCHFILES_FORCE_POLLING: "true"
@@ -43,7 +96,10 @@ services:
       - "127.0.0.1:${PARKING_SERVICE_PORT:-8000}:8000"
     volumes:
       - ./parking-service/src:/app/src:ro
+    networks: [default, parking-data]
     depends_on:
+      parking-db:
+        condition: service_healthy
       redis:
         condition: service_healthy
       user-service:
@@ -58,13 +114,17 @@ services:
     build: ./notification-service
     command: uvicorn src.main:app --host 0.0.0.0 --port 8002 --reload --reload-dir src
     environment:
+      DATABASE_URL: postgresql+psycopg://notification_service:dev@notification-db:5432/notifications
       REDIS_URL: redis://redis:6379/0
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:${NOTIFICATION_SERVICE_PORT:-8002}:8002"
     volumes:
       - ./notification-service/src:/app/src:ro
+    networks: [default, notification-data]
     depends_on:
+      notification-db:
+        condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
@@ -86,3 +146,13 @@ services:
         condition: service_healthy
       notification-service:
         condition: service_healthy
+
+networks:
+  user-data:
+  parking-data:
+  notification-data:
+
+volumes:
+  user-db-data:
+  parking-db-data:
+  notification-db-data:
