@@ -1,0 +1,87 @@
+# Environnement de développement : tous les services, Redis et la gateway.
+#   docker compose up --build
+# Le code de chaque src/ est monté dans son conteneur : uvicorn redémarre à chaque modification.
+# Les ports ne sont ouverts que sur cette machine et sont modifiables, ex. GATEWAY_PORT=9000.
+name: parking-manager
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  user-service:
+    build: ./user-service
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8001 --reload --reload-dir src
+    environment:
+      # Docker Desktop (Windows / macOS) ne transmet pas toujours les événements de fichiers
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:${USER_SERVICE_PORT:-8001}:8001"
+    volumes:
+      - ./user-service/src:/app/src:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  parking-service:
+    build: ./parking-service
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir src
+    environment:
+      USER_SERVICE_URL: http://user-service:8001
+      REDIS_URL: redis://redis:6379/0
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:${PARKING_SERVICE_PORT:-8000}:8000"
+    volumes:
+      - ./parking-service/src:/app/src:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  notification-service:
+    build: ./notification-service
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8002 --reload --reload-dir src
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      - "127.0.0.1:${NOTIFICATION_SERVICE_PORT:-8002}:8002"
+    volumes:
+      - ./notification-service/src:/app/src:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    image: nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      parking-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
