@@ -1,0 +1,9 @@
+"""Configuration lue dans les variables d'environnement."""
+import os
+
+# Dans Docker Compose et Kubernetes : redis://redis:6379/0
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+RECONNECT_DELAY = float(os.getenv("RECONNECT_DELAY", "2"))
+
+EVENT_PATTERN = "reservation.*"  # tous les événements de réservation
+MAX_NOTIFICATIONS = 1000

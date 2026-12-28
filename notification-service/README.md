@@ -35,7 +35,7 @@ Si Redis est arrêté, le service réessaie de se connecter toutes les 2 seconde
 docker run -d -p 6379:6379 --name redis redis:7-alpine     # Redis via Docker
 pip install -r requirements-dev.txt
 pytest
-uvicorn app.main:app --reload --port 8002
+uvicorn src.main:app --reload --port 8002
 ```
 
 Tester les événements à la main avec Redis :

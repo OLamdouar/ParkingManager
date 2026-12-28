@@ -6,8 +6,11 @@ import fakeredis
 import redis
 from fastapi.testclient import TestClient
 
-from app import main
-from app.main import app, handle_event, listen_forever, notifications
+from src import config
+from src.main import app
+from src.services.listener import listen_forever
+from src.services.notifications import handle_event
+from src.store import notifications
 
 client = TestClient(app)  # sans "with" : le listener Redis n'est pas démarré dans les tests
 
@@ -88,7 +91,7 @@ def test_listener_receives_events_published_on_redis():
 
 def test_listener_survives_redis_outage(monkeypatch):
     """Si Redis est injoignable, le listener réessaie au lieu de s'arrêter."""
-    monkeypatch.setattr(main, "RECONNECT_DELAY", 0.05)
+    monkeypatch.setattr(config, "RECONNECT_DELAY", 0.05)
     attempts = []
 
     def failing_factory():

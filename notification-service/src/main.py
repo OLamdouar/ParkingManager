@@ -1,0 +1,30 @@
+"""Service Notifications : reçoit les événements du service Parkings via Redis.
+
+Ce fichier assemble l'application et démarre l'écoute de Redis en arrière-plan :
+les endpoints sont dans `routes/`, la logique dans `services/`.
+"""
+import logging
+import threading
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from src.routes import health, notifications
+from src.services.listener import listen_forever
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    stop_event = threading.Event()
+    thread = threading.Thread(target=listen_forever, args=(stop_event,), daemon=True)
+    thread.start()
+    yield
+    stop_event.set()
+
+
+app = FastAPI(title="Notification Service", version="1.0.0", lifespan=lifespan)
+
+app.include_router(health.router)
+app.include_router(notifications.router)
