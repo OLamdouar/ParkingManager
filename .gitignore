@@ -10,3 +10,6 @@ venv/
 # Frontend
 node_modules/
 dist/
+
+# Notes personnelles
+TODO.md
