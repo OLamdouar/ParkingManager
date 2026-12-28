@@ -5,7 +5,7 @@ par son API (REST, gRPC) ou par les événements Redis.
 """
 from typing import Optional
 
-from sqlalchemy import Select, create_engine
+from sqlalchemy import Select, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from src import config
@@ -28,7 +28,11 @@ def create_tables() -> None:
     """Crée les tables manquantes. Ne modifie pas une table qui existe déjà."""
     from src import models  # noqa: F401  (déclare les tables)
 
-    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        # Plusieurs pods peuvent démarrer en même temps : un seul à la fois crée les tables.
+        # Le verrou est libéré à la fin de la transaction.
+        connection.execute(text("SELECT pg_advisory_xact_lock(1)"))
+        Base.metadata.create_all(connection)
 
 
 def paginate(query: Select, limit: Optional[int], offset: int) -> Select:
