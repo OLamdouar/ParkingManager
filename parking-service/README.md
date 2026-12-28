@@ -12,10 +12,19 @@ Il gère les parkings, leurs places et la disponibilité par type de véhicule.
 | POST | `/parkings` | Créer un parking (génère ses places) |
 | GET | `/parkings` | Lister les parkings |
 | GET | `/parkings/{id}` | Détail d'un parking |
-| DELETE | `/parkings/{id}` | Supprimer un parking et ses places |
+| PATCH | `/parkings/{id}` | Modifier le nom ou l'adresse |
+| DELETE | `/parkings/{id}` | Supprimer un parking, ses places et ses réservations |
 | GET | `/parkings/{id}/spots` | Lister les places (filtres `vehicle_type`, `status`) |
 | GET | `/parkings/{id}/availability` | Places libres / totales par type de véhicule |
-| PATCH | `/spots/{id}` | Changer le statut d'une place (`free`, `occupied`, `reserved`) |
+| GET | `/spots/{id}` | Détail d'une place |
+| PATCH | `/spots/{id}` | Changer le statut d'une place (`free`, `occupied`, `reserved`) ; 409 si on libère une place réservée |
+| POST | `/parkings/{id}/reservations` | Réserver une place |
+| GET | `/parkings/{id}/reservations` | Lister les réservations d'un parking |
+| GET | `/reservations` | Lister les réservations (filtre `user_id`) |
+| GET | `/reservations/{id}` | Détail d'une réservation |
+| DELETE | `/reservations/{id}` | Annuler une réservation et libérer la place |
+
+Toutes les listes acceptent `limit` et `offset` (facultatifs).
 
 Documentation interactive : http://localhost:8000/docs
 

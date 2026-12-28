@@ -24,7 +24,8 @@ Le service s'abonne au motif `reservation.*`. Exemple de message :
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/health` | Health check (Docker / Kubernetes) |
-| GET | `/notifications` | Notifications reçues (filtre `?user_id=`) |
+| GET | `/notifications` | Notifications reçues (filtres `user_id`, `event` ; pagination `limit`, `offset`) |
+| GET | `/notifications/{id}` | Détail d'une notification |
 
 Variable d'environnement : `REDIS_URL` (défaut `redis://localhost:6379/0`, dans Kubernetes `redis://redis:6379/0`).
 Si Redis est arrêté, le service réessaie de se connecter toutes les 2 secondes.
