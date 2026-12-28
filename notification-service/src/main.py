@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from src.db import create_tables
 from src.errors import register_error_handlers
 from src.routes import health, notifications
 from src.services.listener import listen_forever
@@ -18,6 +19,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(messa
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    create_tables()
     stop_event = threading.Event()
     thread = threading.Thread(target=listen_forever, args=(stop_event,), daemon=True)
     thread.start()
@@ -25,7 +27,7 @@ async def lifespan(app: FastAPI):
     stop_event.set()
 
 
-app = FastAPI(title="Notification Service", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Notification Service", version="2.0.0", lifespan=lifespan)
 
 register_error_handlers(app)
 app.include_router(health.router)

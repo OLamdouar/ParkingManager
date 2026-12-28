@@ -11,10 +11,6 @@ Limit = Annotated[
 Offset = Annotated[int, Query(ge=0, description="Nombre d'éléments à ignorer")]
 
 
-def paginate(items: list, limit: Optional[int], offset: int) -> list:
-    return items[offset:][:limit]
-
-
 class ErrorResponse(BaseModel):
     detail: str
 

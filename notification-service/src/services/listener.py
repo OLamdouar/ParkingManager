@@ -4,6 +4,7 @@ import threading
 from typing import Callable
 
 import redis
+from sqlalchemy.exc import SQLAlchemyError
 
 from src import config
 from src.services.notifications import handle_event
@@ -31,7 +32,11 @@ def listen_forever(
             while not stop_event.is_set():
                 message = pubsub.get_message(timeout=1.0)
                 if message and message.get("type") == "pmessage":
-                    handle_event(message["channel"], message["data"])
+                    try:
+                        handle_event(message["channel"], message["data"])
+                    except SQLAlchemyError as exc:
+                        # L'écoute doit continuer même si la base est indisponible
+                        logger.error("Événement perdu, non enregistré : %s", exc)
         except redis.RedisError as exc:
             logger.warning(
                 "Redis indisponible (%s), nouvelle tentative dans %ss",

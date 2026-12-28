@@ -5,12 +5,13 @@ import time
 import fakeredis
 import redis
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from src import config
 from src.main import app
+from src.services import listener
 from src.services.listener import listen_forever
-from src.services.notifications import handle_event
-from src.store import notifications
+from src.services.notifications import handle_event, list_notifications
 
 client = TestClient(app)  # sans "with" : le listener Redis n'est pas démarré dans les tests
 
@@ -25,10 +26,6 @@ CREATED = {
     "plate": "AB-123-CD",
     "vehicle_type": "car",
 }
-
-
-def setup_function():
-    notifications.clear()
 
 
 def test_health():
@@ -52,7 +49,8 @@ def test_cancelled_event_message():
 def test_invalid_json_is_ignored():
     assert handle_event("reservation.created", "pas du json") is None
     assert handle_event("reservation.created", "[1, 2]") is None
-    assert notifications == []
+    assert handle_event("reservation.created", '{"user_id": "abc"}') is None
+    assert list_notifications() == []
 
 
 def test_filter_by_user():
@@ -82,8 +80,8 @@ def test_listener_receives_events_published_on_redis():
     try:
         assert wait_for(lambda: publisher.pubsub_numpat() == 1), "le listener ne s'est pas abonné"
         publisher.publish("reservation.created", json.dumps(CREATED))
-        assert wait_for(lambda: len(notifications) == 1), "notification non reçue"
-        assert notifications[0].event == "reservation.created"
+        assert wait_for(lambda: len(list_notifications()) == 1), "notification non reçue"
+        assert list_notifications()[0].event == "reservation.created"
     finally:
         stop.set()
         thread.join(timeout=3)
@@ -122,3 +120,28 @@ def test_filter_by_event_and_pagination():
     assert len(created) == 2
     page = client.get("/notifications", params={"limit": 1, "offset": 1}).json()
     assert [n["event"] for n in page] == ["reservation.cancelled"]
+
+
+def test_listener_survives_database_errors(monkeypatch):
+    """Un événement non enregistré ne doit pas arrêter l'écoute."""
+    calls = []
+
+    def flaky(channel, raw):
+        calls.append(raw)
+        if len(calls) == 1:
+            raise OperationalError("INSERT", {}, Exception("base arrêtée"))
+
+    monkeypatch.setattr(listener, "handle_event", flaky)
+    server = fakeredis.FakeServer()
+    factory = lambda: fakeredis.FakeRedis(server=server, decode_responses=True)
+    stop = threading.Event()
+    thread = threading.Thread(target=listen_forever, args=(stop, factory), daemon=True)
+    thread.start()
+    try:
+        assert wait_for(lambda: factory().pubsub_numpat() == 1)
+        factory().publish("reservation.created", "1")
+        factory().publish("reservation.created", "2")
+        assert wait_for(lambda: calls == ["1", "2"])
+    finally:
+        stop.set()
+        thread.join(timeout=3)
