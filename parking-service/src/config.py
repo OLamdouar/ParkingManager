@@ -7,3 +7,8 @@ USER_SERVICE_TIMEOUT = float(os.getenv("USER_SERVICE_TIMEOUT", "3"))
 
 # Redis sert de bus d'événements. Dans Docker Compose et Kubernetes : redis://redis:6379/0
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+# Base PostgreSQL de ce service. Dans Docker Compose : parking-db:5432
+DATABASE_URL = os.getenv(
+    "DATABASE_URL", "postgresql+psycopg://parking_service:dev@127.0.0.1:5434/parkings"
+)

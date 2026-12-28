@@ -1,14 +1,8 @@
 from fastapi.testclient import TestClient
 
 from src.main import app
-from src.store import parkings, spots
 
 client = TestClient(app)
-
-
-def setup_function():
-    parkings.clear()
-    spots.clear()
 
 
 def test_health():
@@ -51,9 +45,10 @@ def test_delete_parking_removes_spots():
     pid = client.post(
         "/parkings", json={"name": "X", "address": "Y", "car_spots": 2}
     ).json()["id"]
+    spot_id = client.get(f"/parkings/{pid}/spots").json()[0]["id"]
     assert client.delete(f"/parkings/{pid}").status_code == 204
     assert client.get(f"/parkings/{pid}").status_code == 404
-    assert len(spots) == 0
+    assert client.get(f"/spots/{spot_id}").status_code == 404
 
 
 def test_validation_rejects_negative_spots():

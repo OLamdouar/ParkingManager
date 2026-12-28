@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from src.clients import event_bus, user_client
 from src.main import app
-from src.store import parkings, reservations, spots
 
 client = TestClient(app)
 
@@ -15,12 +14,6 @@ client = TestClient(app)
 REAL_PUBLISH_EVENT = event_bus.publish_event
 
 VEHICLES = [{"id": 1, "user_id": 1, "plate": "AB-123-CD", "vehicle_type": "car"}]
-
-
-def setup_function():
-    parkings.clear()
-    spots.clear()
-    reservations.clear()
 
 
 @pytest.fixture

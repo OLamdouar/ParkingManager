@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from src.routes.common import Limit, Offset, errors, paginate
+from src.routes.common import Limit, Offset, errors
 from src.schemas import Availability, Parking, ParkingIn, ParkingUpdate
 from src.services import parkings as service
 
@@ -16,7 +16,7 @@ def create_parking(data: ParkingIn) -> Parking:
 
 @router.get("", summary="Lister les parkings")
 def list_parkings(limit: Limit = None, offset: Offset = 0) -> list[Parking]:
-    return paginate(service.list_parkings(), limit, offset)
+    return service.list_parkings(limit, offset)
 
 
 @router.get("/{parking_id}", summary="Détail d'un parking", responses=NOT_FOUND)

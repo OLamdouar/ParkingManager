@@ -10,7 +10,6 @@ from src import config
 from src.clients import user_client
 from src.generated import user_pb2, user_pb2_grpc
 from src.main import app
-from src.store import parkings, reservations, spots
 
 client = TestClient(app)
 
@@ -47,9 +46,6 @@ def start_fake_server(port=0):
 
 @pytest.fixture
 def user_service(monkeypatch):
-    parkings.clear()
-    spots.clear()
-    reservations.clear()
     server, port = start_fake_server()
     monkeypatch.setattr(config, "USER_SERVICE_GRPC_ADDR", f"127.0.0.1:{port}")
     monkeypatch.setattr(config, "USER_SERVICE_TIMEOUT", 0.5)
@@ -91,9 +87,10 @@ def test_grpc_errors_become_http_errors(user_service, user_id, expected):
 
 def test_service_down_returns_503_then_recovers(user_service):
     server, port = user_service
-    assert reserve(user_id=1).status_code == 201
+    first = reserve(user_id=1)
+    assert first.status_code == 201
+    client.delete(f"/reservations/{first.json()['id']}")
     server.stop(grace=None).wait()
-    reservations.clear()
     r = reserve(user_id=1)
     assert r.status_code == 503
     assert "indisponible" in r.json()["detail"]

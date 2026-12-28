@@ -2,7 +2,7 @@
 from enum import Enum
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class VehicleType(str, Enum):
@@ -28,6 +28,8 @@ class ParkingIn(BaseModel):
 
 
 class Parking(ParkingIn):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
 
 
@@ -52,6 +54,8 @@ class Availability(BaseModel):
 
 
 class Spot(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     parking_id: int
     number: int
@@ -63,12 +67,18 @@ class SpotStatusUpdate(BaseModel):
     status: SpotStatus
 
 
+# Limite du type INTEGER de PostgreSQL
+ExternalId = Annotated[int, Field(ge=1, le=2**31 - 1)]
+
+
 class ReservationIn(BaseModel):
-    user_id: int
-    vehicle_id: int
+    user_id: ExternalId
+    vehicle_id: ExternalId
 
 
 class Reservation(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     parking_id: int
     spot_id: int

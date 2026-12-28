@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter
 
-from src.routes.common import Limit, Offset, errors, paginate
+from src.routes.common import Limit, Offset, errors
 from src.schemas import Reservation, ReservationIn
 from src.services import reservations as service
 
@@ -37,14 +37,14 @@ def create_reservation(parking_id: int, data: ReservationIn) -> Reservation:
 def list_parking_reservations(
     parking_id: int, limit: Limit = None, offset: Offset = 0
 ) -> list[Reservation]:
-    return paginate(service.list_parking_reservations(parking_id), limit, offset)
+    return service.list_parking_reservations(parking_id, limit, offset)
 
 
 @router.get("/reservations", summary="Lister les réservations")
 def list_reservations(
     user_id: Optional[int] = None, limit: Limit = None, offset: Offset = 0
 ) -> list[Reservation]:
-    return paginate(service.list_reservations(user_id), limit, offset)
+    return service.list_reservations(user_id, limit, offset)
 
 
 @router.get(

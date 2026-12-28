@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter
 
-from src.routes.common import Limit, Offset, errors, paginate
+from src.routes.common import Limit, Offset, errors
 from src.schemas import Spot, SpotStatus, SpotStatusUpdate, VehicleType
 from src.services import spots as service
 
@@ -23,7 +23,7 @@ def list_spots(
     limit: Limit = None,
     offset: Offset = 0,
 ) -> list[Spot]:
-    return paginate(service.list_spots(parking_id, vehicle_type, status), limit, offset)
+    return service.list_spots(parking_id, vehicle_type, status, limit, offset)
 
 
 @router.get("/spots/{spot_id}", summary="Détail d'une place", responses=errors(SPOT_NOT_FOUND))

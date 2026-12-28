@@ -8,7 +8,6 @@ from src.errors import NotFoundError, ServiceError
 from src.main import app
 from src.schemas import ReservationIn
 from src.services.reservations import create_reservation
-from src.store import parkings, reservations, spots
 
 client = TestClient(app)
 
@@ -20,12 +19,6 @@ VEHICLES = {
     ],
     2: [{"id": 3, "user_id": 2, "plate": "ZZ-999-ZZ", "vehicle_type": "car"}],
 }
-
-
-def setup_function():
-    parkings.clear()
-    spots.clear()
-    reservations.clear()
 
 
 @pytest.fixture
@@ -186,3 +179,36 @@ def test_reserved_spot_cannot_be_freed_without_cancelling(fake_user_service):
     assert reserve(pid, user_id=2, vehicle_id=3).status_code == 409
     client.delete(f"/reservations/{reservation['id']}")
     assert client.get(spot_url).json()["status"] == "free"
+
+
+def test_concurrent_reservations_of_the_same_vehicle(fake_user_service):
+    """Un même véhicule envoyé 10 fois en même temps n'obtient qu'une place."""
+    pid = make_parking(car_spots=10, motorcycle_spots=0)
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        codes = [r.status_code for r in pool.map(lambda _: reserve(pid), range(10))]
+    assert sorted(codes) == [201] + [409] * 9
+    avail = client.get(f"/parkings/{pid}/availability").json()["availability"]
+    assert avail["car"] == {"total": 10, "free": 9}
+
+
+def test_concurrent_cancellations_and_deletion_do_not_deadlock(monkeypatch):
+    """Annulations, changements de statut et suppression du parking en même temps."""
+    monkeypatch.setattr(
+        user_client,
+        "fetch_user_vehicles",
+        lambda user_id: [
+            {"id": user_id, "user_id": user_id, "plate": f"P{user_id}", "vehicle_type": "car"}
+        ],
+    )
+    pid = make_parking(car_spots=20, motorcycle_spots=0)
+    booked = [reserve(pid, user_id=i, vehicle_id=i).json() for i in range(1, 11)]
+
+    actions = [lambda: client.delete(f"/parkings/{pid}")]
+    for r in booked:
+        actions.append(lambda r=r: client.delete(f"/reservations/{r['id']}"))
+        actions.append(lambda r=r: client.patch(f"/spots/{r['spot_id']}", json={"status": "free"}))
+        actions.append(lambda r=r: reserve(pid, r["user_id"] + 100, r["vehicle_id"] + 100))
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        codes = {r.status_code for r in pool.map(lambda action: action(), actions)}
+    assert codes <= {200, 201, 204, 404, 409}
+    assert client.get("/reservations").json() == []
