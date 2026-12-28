@@ -45,8 +45,45 @@ docker compose down -v             # tout arrêter et EFFACER les bases
   `USER_SERVICE_GRPC_PORT`, `NOTIFICATION_SERVICE_PORT`, `REDIS_PORT`, `USER_DB_PORT`,
   `PARKING_DB_PORT` ou `NOTIFICATION_DB_PORT` (variables d'environnement ou fichier `.env`).
 
-Les manifestes de `k8s/` correspondent à l'ancienne version (REST, données en mémoire, sans
-frontend) et ne servent pas au développement pour l'instant.
+## Déployer sur Kubernetes (Docker Desktop)
+
+Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes) et le port 80 libre.
+
+```bash
+# 1. Une seule fois : installer le contrôleur NGINX Ingress
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/cloud/deploy.yaml
+kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller
+
+# 2. Construire les images (la version est dans k8s/kustomization.yaml)
+docker build -t krimo685/user-service:2.0.0 user-service
+docker build -t krimo685/parking-service:2.0.0 parking-service
+docker build -t krimo685/notification-service:2.0.0 notification-service
+docker build -t krimo685/frontend:2.0.0 --target production frontend
+
+# 3. Déployer
+kubectl apply -k k8s
+kubectl -n parking-manager get pods
+```
+
+L'application est sur http://localhost (API : http://localhost/api). Juste après le déploiement,
+l'API peut répondre 503 pendant quelques secondes.
+
+| Composant | Type | Pods | Pourquoi |
+|---|---|---|---|
+| `frontend`, `user-service`, `parking-service` | Deployment | 2 | Sans état : les données sont dans les bases |
+| `notification-service` | Deployment | 1 | Avec Redis Pub/Sub, 2 pods enregistreraient chaque notification 2 fois |
+| `user-db`, `parking-db`, `notification-db` | StatefulSet + volume | 1 | Les données survivent à la suppression du pod |
+| `redis` | Deployment | 1 | Événements éphémères, sans volume |
+| `api-gateway`, `frontend-gateway` | Ingress | | Mêmes routes que la gateway de Docker Compose |
+
+- Publier une nouvelle version : construire les images avec un nouveau tag, changer `newTag` dans
+  `k8s/kustomization.yaml`, puis relancer `kubectl apply -k k8s`. Les pods sont remplacés un par un.
+- Les images sont cherchées d'abord sur la machine, puis sur Docker Hub.
+- Tout supprimer, **bases comprises** : `kubectl delete -k k8s`
+
+Pas encore fait : la sécurité (RBAC, NetworkPolicy, HTTPS). Les mots de passe des bases sont ceux
+du développement, et n'importe quel pod peut joindre n'importe quelle base. `ingress-nginx` n'est plus
+maintenu depuis mars 2026 : il convient à une démonstration locale, pas à une mise en production.
 
 ## Une base de données par service
 
