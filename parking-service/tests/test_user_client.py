@@ -21,6 +21,8 @@ class FakeUserService(user_pb2_grpc.UserServiceServicer):
     def ListVehicles(self, request, context):
         if request.user_id == 404:
             context.abort(grpc.StatusCode.NOT_FOUND, "Utilisateur introuvable")
+        if request.user_id == 499:
+            context.abort(grpc.StatusCode.CANCELLED, "arrêt")
         if request.user_id == 500:
             context.abort(grpc.StatusCode.INTERNAL, "boom")
         if request.user_id == 504:
@@ -77,6 +79,7 @@ def test_reservation_uses_the_vehicle_returned_by_grpc(user_service):
     "user_id, expected",
     [
         (404, 404),  # NOT_FOUND
+        (499, 503),  # service arrêté pendant l'appel
         (500, 502),  # erreur interne du service
         (504, 503),  # délai dépassé
         (99, 502),  # type de véhicule inconnu de ce service

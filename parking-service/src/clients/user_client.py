@@ -14,10 +14,11 @@ VEHICLE_TYPES = {
     user_pb2.VEHICLE_TYPE_MOTORCYCLE: VehicleType.motorcycle,
 }
 
-# Par défaut, gRPC peut attendre jusqu'à 2 minutes avant de retenter une connexion
-# perdue. On réessaie vite pour repartir dès que le service Utilisateurs revient,
+# Par défaut, gRPC peut attendre 20 s une adresse qui ne répond plus, puis jusqu'à
+# 2 minutes avant de retenter une connexion perdue. On réessaie vite pour repartir dès que le service Utilisateurs revient,
 # même si son adresse IP a changé (conteneur recréé).
 CHANNEL_OPTIONS = [
+    ("grpc.min_reconnect_backoff_ms", 1000),
     ("grpc.initial_reconnect_backoff_ms", 500),
     ("grpc.max_reconnect_backoff_ms", 2000),
     ("grpc.dns_min_time_between_resolutions_ms", 1000),
@@ -45,6 +46,10 @@ def fetch_user_vehicles(user_id: int) -> list[dict]:
         response = stub.ListVehicles(
             user_pb2.ListVehiclesRequest(user_id=user_id),
             timeout=config.USER_SERVICE_TIMEOUT,
+            # Attend la reconnexion (dans la limite du timeout) au lieu d'échouer aussitôt.
+            # Indispensable : sous Linux, la connexion n'avance que pendant un appel en
+            # attente. Sans cela, le client reste bloqué après un redémarrage du service.
+            wait_for_ready=True,
         )
     except grpc.RpcError as exc:
         if exc.code() == grpc.StatusCode.NOT_FOUND:
@@ -52,6 +57,7 @@ def fetch_user_vehicles(user_id: int) -> list[dict]:
         if exc.code() in (
             grpc.StatusCode.UNAVAILABLE,
             grpc.StatusCode.DEADLINE_EXCEEDED,
+            grpc.StatusCode.CANCELLED,  # le service s'est arrêté pendant l'appel
         ):
             raise UpstreamUnavailableError("Service Utilisateurs indisponible") from exc
         raise UpstreamError("Réponse inattendue du service Utilisateurs") from exc
