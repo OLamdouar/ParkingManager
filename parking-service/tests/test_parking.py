@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.main import app, parkings, spots
+from src.main import app
+from src.store import parkings, spots
 
 client = TestClient(app)
 

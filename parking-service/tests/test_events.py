@@ -5,13 +5,14 @@ import pytest
 import redis
 from fastapi.testclient import TestClient
 
-from app import main
-from app.main import app, parkings, reservations, spots
+from src.clients import event_bus, user_client
+from src.main import app
+from src.store import parkings, reservations, spots
 
 client = TestClient(app)
 
 # Vraie fonction, capturée avant que la fixture autouse (conftest.py) ne la remplace
-REAL_PUBLISH_EVENT = main.publish_event
+REAL_PUBLISH_EVENT = event_bus.publish_event
 
 VEHICLES = [{"id": 1, "user_id": 1, "plate": "AB-123-CD", "vehicle_type": "car"}]
 
@@ -24,7 +25,7 @@ def setup_function():
 
 @pytest.fixture
 def fake_user_service(monkeypatch):
-    monkeypatch.setattr(main, "fetch_user_vehicles", lambda user_id: VEHICLES)
+    monkeypatch.setattr(user_client, "fetch_user_vehicles", lambda user_id: VEHICLES)
 
 
 def make_parking():
@@ -71,12 +72,12 @@ def test_failed_reservation_publishes_nothing(fake_user_service, published_event
 def test_publish_event_sends_json_on_the_event_channel(monkeypatch):
     """Vérifie la vraie fonction publish_event avec un Redis simulé."""
     fake = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    monkeypatch.setattr(main, "_get_redis", lambda: fake)
-    monkeypatch.setattr(main, "publish_event", REAL_PUBLISH_EVENT)
+    monkeypatch.setattr(event_bus, "get_redis", lambda: fake)
+    monkeypatch.setattr(event_bus, "publish_event", REAL_PUBLISH_EVENT)
 
     pubsub = fake.pubsub(ignore_subscribe_messages=True)
     pubsub.subscribe("reservation.created")
-    main.publish_event("reservation.created", {"reservation_id": 7, "plate": "X"})
+    event_bus.publish_event("reservation.created", {"reservation_id": 7, "plate": "X"})
     message = None
     for _ in range(5):  # le 1er appel peut consommer la confirmation d'abonnement
         message = pubsub.get_message(timeout=1)
@@ -96,8 +97,8 @@ def test_redis_down_does_not_break_reservation(monkeypatch):
         def publish(self, *args, **kwargs):
             raise redis.ConnectionError("connection refused")
 
-    monkeypatch.setattr(main, "_get_redis", lambda: BrokenRedis())
-    monkeypatch.setattr(main, "publish_event", REAL_PUBLISH_EVENT)
-    monkeypatch.setattr(main, "fetch_user_vehicles", lambda user_id: VEHICLES)
+    monkeypatch.setattr(event_bus, "get_redis", lambda: BrokenRedis())
+    monkeypatch.setattr(event_bus, "publish_event", REAL_PUBLISH_EVENT)
+    monkeypatch.setattr(user_client, "fetch_user_vehicles", lambda user_id: VEHICLES)
     pid = make_parking()
     assert reserve(pid).status_code == 201
