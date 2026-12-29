@@ -1,0 +1,118 @@
+# Intégration continue :
+#   chaque push et pull request : tests, vérification des fichiers Kubernetes, construction des images
+#   chaque tag de version (v2.4.0) : publie aussi les images sur Docker Hub (2.4.0 et latest)
+#
+# Pour publier, le dépôt a besoin de la variable DOCKERHUB_USERNAME et du secret DOCKERHUB_TOKEN
+# (Settings > Secrets and variables > Actions). Sans eux, la publication est ignorée.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Un nouveau push annule la vérification précédente de la même branche, jamais une publication
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  python:
+    name: Tests ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [user-service, parking-service, notification-service]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ${{ matrix.service }}/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:test@127.0.0.1:5432/service_test
+
+  frontend:
+    name: Tests frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+
+  kubernetes:
+    name: Fichiers Kubernetes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # kubeconform compare chaque objet au schéma officiel de Kubernetes
+      - run: >-
+          kubectl kustomize k8s |
+          docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7
+          -strict -summary -ignore-missing-schemas -
+
+  images:
+    name: Image ${{ matrix.image }}
+    needs: [python, frontend, kubernetes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [user-service, parking-service, notification-service, frontend]
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') && vars.DOCKERHUB_USERNAME != '' }}
+      REPOSITORY: ${{ vars.DOCKERHUB_USERNAME || 'local' }}/${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        if: env.PUBLISH == 'true'
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: env.PUBLISH == 'true'
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # La dernière étape de chaque Dockerfile est l'image de production
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.image }}
+          push: ${{ env.PUBLISH }}
+          tags: |
+            ${{ env.REPOSITORY }}:${{ steps.version.outputs.tag || 'ci' }}
+            ${{ env.REPOSITORY }}:latest
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
