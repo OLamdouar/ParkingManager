@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session as DbSession
 
+from src.clients import cache
 from src.db import Session, paginate
 from src.errors import NotFoundError
 from src.models import ParkingRow, ReservationRow, SpotRow
@@ -54,7 +55,9 @@ def create_parking(data: ParkingIn) -> Parking:
             SpotRow(parking_id=row.id, number=number, vehicle_type=vehicle_type)
             for number, vehicle_type in enumerate(types, start=1)
         )
-        return Parking.model_validate(row)
+        parking = Parking.model_validate(row)
+    cache.changed(cache.ALL_PARKINGS)
+    return parking
 
 
 def list_parkings(limit: Optional[int] = None, offset: int = 0) -> list[Parking]:
@@ -74,7 +77,9 @@ def update_parking(parking_id: int, data: ParkingUpdate) -> Parking:
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(row, field, value)
         db.flush()
-        return Parking.model_validate(row)
+        parking = Parking.model_validate(row)
+    cache.changed(cache.ALL_PARKINGS, parking_id)
+    return parking
 
 
 def delete_parking(parking_id: int) -> None:
@@ -99,6 +104,7 @@ def delete_parking(parking_id: int) -> None:
             outbox.add_event(db, RESERVATION_CANCELLED, data)
         db.flush()
         db.execute(delete(ParkingRow).where(ParkingRow.id == parking_id))
+    cache.changed(cache.ALL_PARKINGS, parking_id)
 
 
 def get_availability(parking_id: int) -> Availability:

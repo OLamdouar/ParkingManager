@@ -136,6 +136,15 @@ with stopped("notification-service"):
 check(wait_until(lambda: received(first["id"])), "l'événement écrit sur le disque de Redis est reçu")
 check(wait_until(lambda: received(second["id"])), "l'événement gardé par parking-service est reçu")
 
+with stopped("redis-cache"):
+    path = f"/parkings/{parking['id']}/availability"
+    before = call("GET", path)[1]["availability"]["car"]["free"]
+    status, extra = reserve(3)
+    after = call("GET", path)[1]["availability"]["car"]["free"]
+    check(status == 201 and after == before - 1, "sans le cache, tout est lu dans la base")
+    call("DELETE", f"/reservations/{extra['id']}")
+    expected[extra["id"]].append("reservation.cancelled")
+
 key = uuid.uuid4().hex
 with stopped("user-service"):
     check(reserve(2, key)[0] == 503, "une nouvelle réservation répond 503")
@@ -165,7 +174,8 @@ together(
 
 with stopped("parking-db"):
     together(
-        (lambda: call("GET", "/parkings")[0] == 503, "les parkings répondent 503"),
+        # Pas /parkings : le cache peut encore répondre pendant quelques secondes
+        (lambda: call("GET", "/reservations")[0] == 503, "les réservations répondent 503"),
         (lambda: works("/users") and notifications() is not None, "le reste fonctionne"),
     )
 check(wait_until(lambda: works("/parkings")), "les parkings reviennent")

@@ -14,6 +14,11 @@ RECONNECT_DELAY = float(os.getenv("RECONNECT_DELAY", "2"))
 BLOCK_MS = 1000  # attente maximale d'un nouvel événement
 CLAIM_IDLE_MS = int(os.getenv("CLAIM_IDLE_MS", "30000"))  # délai avant de reprendre l'événement d'un pod arrêté
 
+# Cache des lectures, dans un Redis à part. Vide : pas de cache, tout est lu dans la base.
+CACHE_URL = os.getenv("CACHE_URL", "")
+CACHE_TTL = int(os.getenv("CACHE_TTL", "5"))  # secondes
+CACHE_RETRY_DELAY = float(os.getenv("CACHE_RETRY_DELAY", "5"))  # pause après une panne du cache
+
 # Boîte d'envoi des événements : attente entre deux vérifications, et après un échec
 OUTBOX_POLL_DELAY = float(os.getenv("OUTBOX_POLL_DELAY", "1"))
 OUTBOX_RETRY_DELAY = float(os.getenv("OUTBOX_RETRY_DELAY", "2"))

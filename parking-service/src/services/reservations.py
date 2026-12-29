@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from src.clients import user_client
+from src.clients import cache, user_client
 from src.db import Session, paginate
 from src.errors import ConflictError, NotFoundError, UpstreamError
 from src.models import ReservationRequestRow, ReservationRow, SpotRow
@@ -63,7 +63,9 @@ def create_reservation(
 
     # 2. Réservation. En cas de conflit, la même demande a pu aboutir entre-temps.
     try:
-        return _book_spot(parking_id, data, vehicle, key)
+        reservation = _book_spot(parking_id, data, vehicle, key)
+        cache.changed(parking_id)
+        return reservation
     except (ConflictError, IntegrityError) as exc:
         if previous := _find_previous(key, parking_id, data):
             return previous
@@ -172,6 +174,7 @@ def cancel_reservation(reservation_id: int, **extra) -> None:
         data = reservation_event(Reservation.model_validate(row), parking.name, **extra)
         outbox.add_event(db, RESERVATION_CANCELLED, data)
         db.delete(row)
+    cache.changed(parking_id)
 
 
 def forget_old_requests() -> None:

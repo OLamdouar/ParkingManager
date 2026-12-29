@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
     server.stop(grace=2).wait()
 
 
-app = FastAPI(title="User Service", version="2.6.0", lifespan=lifespan)
+app = FastAPI(title="User Service", version="2.7.0", lifespan=lifespan)
 
 register_error_handlers(app)
 app.include_router(health.router)

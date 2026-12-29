@@ -1,0 +1,8 @@
+# Étape D : étape C + cache des lectures
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: parking-load
+resources:
+  - ../autoscaling
+components:
+  - ../../../k8s/cache

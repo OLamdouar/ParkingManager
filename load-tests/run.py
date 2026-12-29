@@ -32,9 +32,9 @@ import setup_cluster  # noqa: E402
 LOAD = "parking-load"  # namespace et projet Docker réservés aux tests
 K6 = "grafana/k6:2.4.0"
 K6_CPUS = "14,15"  # un cœur physique (2 threads) réservé à k6
-AUTOSCALED = "2.6.0"
+AUTOSCALED, CACHED = "2.6.0", "2.7.0"
 
-# Étape A : cœurs et processus de parking-service. Étape B : pods. C : autoscaling.
+# Étape A : cœurs et processus de parking-service. B : pods. C : autoscaling. D : C + cache.
 SETUPS = {
     "A1": {"version": AUTOSCALED, "cores": 1, "workers": 1},
     "A2": {"version": AUTOSCALED, "cores": 2, "workers": 2},
@@ -43,6 +43,7 @@ SETUPS = {
     "B2": {"version": AUTOSCALED, "pods": 2, "k8s": "fixed"},
     "B4": {"version": AUTOSCALED, "pods": 4, "k8s": "fixed"},
     "C": {"version": AUTOSCALED, "pods": 2, "k8s": "autoscaling"},
+    "D": {"version": CACHED, "pods": 2, "k8s": "cache"},
 }
 SCENARIOS = ("normal", "stadium")
 
@@ -69,6 +70,7 @@ SEED = {
 }
 SERVICES = ("parking-service", "user-service", "notification-service")
 CREATED = "SELECT count(*) FROM notifications WHERE event = 'reservation.created'"
+CACHE_TTL = 5  # comme dans parking-service
 SECONDS = 5  # durée d'une ligne du fichier « timeline »
 
 
@@ -219,6 +221,7 @@ def reset(env):
     wait_events(env)
     for database, query in SEED.items():
         sql(env, database, query)
+    time.sleep(CACHE_TTL)  # les valeurs du test précédent quittent le cache
 
 
 class Resources(threading.Thread):

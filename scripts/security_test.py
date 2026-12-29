@@ -74,6 +74,7 @@ result = {
     "user-db": attempt(raw, "user-db", 5432, PG),
     "notification-db": attempt(raw, "notification-db", 5432, PG),
     "redis": attempt(raw, "redis", 6379, b"PING\r\n"),
+    "redis-cache": attempt(raw, "redis-cache", 6379, b"PING\r\n"),
     "user-service gRPC": attempt(users, "user-service", 50051),
     "user-service REST": attempt(http, "user-service", USER_PORT),
     "notification-service": attempt(http, "notification-service", NOTIFICATION_PORT),
@@ -84,7 +85,7 @@ if result["parking-db"] == "ouvert":
     result["redis sans mot de passe"] = redis_without_password()
 print("RESULTAT " + json.dumps(result))
 """
-ALLOWED = {"parking-db", "redis", "user-service gRPC"}  # ce que le service Parking a le droit de joindre
+ALLOWED = {"parking-db", "redis", "redis-cache", "user-service gRPC"}  # ce que le service Parking a le droit de joindre
 LINKS = ALLOWED | {"user-db", "notification-db", "user-service REST", "notification-service", "frontend"}
 
 # nom -> (étiquette app, compte de service, proxy Istio, connexions qui doivent marcher)
