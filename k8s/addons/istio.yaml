@@ -1,0 +1,30 @@
+# Installation d'Istio, réduite pour une machine locale (voir scripts/setup_cluster.py)
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+spec:
+  profile: default
+  meshConfig:
+    # Les conteneurs démarrent une fois le proxy prêt
+    defaultConfig:
+      holdApplicationUntilProxyStarts: true
+  values:
+    global:
+      proxy:
+        resources:
+          requests: {cpu: 10m, memory: 48Mi}
+          limits: {cpu: 500m, memory: 192Mi}
+    pilot:
+      autoscaleEnabled: false
+      resources:
+        requests: {cpu: 50m, memory: 192Mi}
+    gateways:
+      istio-ingressgateway:
+        autoscaleEnabled: false
+  components:
+    ingressGateways:
+      - name: istio-ingressgateway
+        enabled: true
+        k8s:
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}

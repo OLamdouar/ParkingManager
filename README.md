@@ -51,44 +51,69 @@ docker compose down -v             # tout arrêter et EFFACER les bases
 
 ## Déployer sur Kubernetes (Docker Desktop)
 
-Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes) et le port 80 libre.
+Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes), Python 3, et les ports 80 et
+443 libres.
 
 ```bash
-# 1. Une seule fois : installer le contrôleur NGINX Ingress
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/cloud/deploy.yaml
-kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller
+# 1. Une seule fois : installer Istio, créer les mots de passe et le certificat HTTPS
+python scripts/setup_cluster.py
 
-# 2. Construire les images (la version est dans k8s/kustomization.yaml)
-docker build -t user-service:2.4.0 user-service
-docker build -t parking-service:2.4.0 parking-service
-docker build -t notification-service:2.4.0 notification-service
-docker build -t frontend:2.4.0 --target production frontend
+# 2. Construire les images (la version est dans k8s/base/kustomization.yaml)
+docker build -t user-service:2.5.0 user-service
+docker build -t parking-service:2.5.0 parking-service
+docker build -t notification-service:2.5.0 notification-service
+docker build -t frontend:2.5.0 frontend
 
 # 3. Déployer
 kubectl apply -k k8s
 kubectl -n parking-manager get pods
+
+# 4. Vérifier la sécurité (environ 1 minute)
+python scripts/security_test.py
 ```
 
-L'application est sur http://localhost (API : http://localhost/api). Juste après le déploiement,
-l'API peut répondre 503 pendant quelques secondes.
+L'application est sur https://localhost (API : https://localhost/api). Le certificat est auto-signé : le
+navigateur affiche un avertissement la première fois. Juste après le déploiement, l'API peut répondre 503
+pendant quelques secondes.
 
 | Composant | Type | Pods | Pourquoi |
 |---|---|---|---|
 | `frontend` et les trois services | Deployment | 2 | Sans état : les données sont dans les bases |
 | `user-db`, `parking-db`, `notification-db` | StatefulSet + volume | 1 | Les données survivent à la suppression du pod |
 | `redis` | Deployment + volume | 1 | Les événements en attente survivent à la suppression du pod |
-| `api-gateway`, `frontend-gateway` | Ingress | | Mêmes routes que la gateway de Docker Compose |
+| `parking-manager` | Gateway Istio | | HTTPS, et mêmes routes que la gateway de Docker Compose |
 
 - Publier une nouvelle version : construire les images avec un nouveau tag, changer `newTag` dans
-  `k8s/kustomization.yaml`, puis relancer `kubectl apply -k k8s`. Les pods sont remplacés un par un.
+  `k8s/base/kustomization.yaml`, puis relancer `kubectl apply -k k8s`. Les pods sont remplacés un par un.
 - Les images sont cherchées d'abord sur la machine, puis sur Docker Hub.
 - Les images construites par GitHub Actions sont publiées sur Docker Hub à chaque tag de version. Pour
-  les utiliser, ajouter `newName: <compte>/<image>` sous chaque image de `k8s/kustomization.yaml`.
+  les utiliser, ajouter `newName: <compte>/<image>` sous chaque image de
+  `k8s/base/kustomization.yaml`.
 - Tout supprimer, **bases comprises** : `kubectl delete -k k8s`
 
-Pas encore fait : la sécurité (RBAC, NetworkPolicy, HTTPS). Les mots de passe des bases sont ceux
-du développement, et n'importe quel pod peut joindre n'importe quelle base. `ingress-nginx` n'est plus
-maintenu depuis mars 2026 : il convient à une démonstration locale, pas à une mise en production.
+Venir de la version 2.4 ou avant : les données sont gardées. `setup_cluster.py` remplace les mots de passe
+de développement, dans les bases aussi. L'ancien contrôleur `ingress-nginx` occupe les ports 80 et 443 : il
+faut l'arrêter avant l'étape 1, puis supprimer les anciennes routes.
+
+```bash
+kubectl -n ingress-nginx scale deploy/ingress-nginx-controller --replicas=0
+kubectl -n ingress-nginx patch svc ingress-nginx-controller -p '{"spec":{"type":"ClusterIP","externalTrafficPolicy":null}}'
+kubectl -n parking-manager delete ingress --all
+```
+
+### Sécurité
+
+| Protection | Où |
+|---|---|
+| HTTPS pour le navigateur (HTTP est redirigé) | `k8s/istio/gateway.yaml` |
+| mTLS : échanges chiffrés entre les pods, avec une identité prouvée des deux côtés | `k8s/istio/mtls.yaml` |
+| Chaque service ne joint que ce dont il a besoin, vérifié sur l'identité et sur le réseau | `k8s/istio/authorization.yaml`, `k8s/base/network-policies.yaml` |
+| Mots de passe aléatoires, créés dans le cluster, jamais dans Git | `scripts/setup_cluster.py` |
+| Aucun droit sur Kubernetes pour les services, deux rôles limités pour les personnes (RBAC) | `k8s/base/rbac.yaml` |
+| Conteneurs sans root, sans privilèges, avec un disque en lecture seule | `k8s/base/*.yaml` |
+
+Le détail et les limites sont dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#9-security). Docker Compose
+reste un environnement de développement : HTTP et mots de passe `dev`.
 
 ## Une base de données par service
 
@@ -171,6 +196,8 @@ python scripts/failure_test.py
 
 GitHub Actions (`.github/workflows/ci.yml`) lance à chaque push sur `main` et à chaque pull request :
 les tests Python et frontend, la vérification des fichiers Kubernetes, puis la construction des images.
+Trivy fait échouer la vérification si un réglage Kubernetes est dangereux, ou si une image contient une
+faille grave qui a déjà une correction.
 
 Un tag de version (ex. `v2.4.0`) publie aussi les images sur Docker Hub, avec ce numéro et `latest`.
 Il faut pour cela la variable `DOCKERHUB_USERNAME` et le secret `DOCKERHUB_TOKEN` dans les paramètres

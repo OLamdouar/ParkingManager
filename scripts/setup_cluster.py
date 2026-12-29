@@ -1,0 +1,171 @@
+"""Prépare le cluster Kubernetes avant `kubectl apply -k k8s`. Peut être relancé sans risque.
+
+    python scripts/setup_cluster.py
+
+  1. installe Istio (gateway HTTPS, mTLS) et l'application des NetworkPolicy ;
+  2. crée un mot de passe aléatoire pour chaque base et pour Redis : aucun n'est dans Git ;
+  3. crée un certificat HTTPS auto-signé pour localhost.
+
+Il faut kubectl et Docker. Rien n'est supprimé, et un secret existant est gardé. Seule exception :
+l'ancien mot de passe de développement « dev » (versions 2.4 et avant) est remplacé, dans la base aussi.
+"""
+import base64
+import json
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ADDONS = ROOT / "k8s" / "addons"
+NAMESPACE = "parking-manager"
+ISTIO_VERSION = "1.32.2"
+DATABASES = {  # secret -> utilisateur et nom de la base
+    "user-db": ("user_service", "users"),
+    "parking-db": ("parking_service", "parkings"),
+    "notification-db": ("notification_service", "notifications"),
+}
+
+
+def run(*args, stdin=None, check=True):
+    result = subprocess.run(args, input=stdin, capture_output=True, text=True, encoding="utf-8")
+    if check and result.returncode:
+        sys.exit(f"Échec de {' '.join(args[:4])}... :\n{result.stderr}")
+    return result.stdout if result.returncode == 0 else None
+
+
+def kubectl(*args, **kwargs):
+    return run("kubectl", *args, **kwargs)
+
+
+def ensure_namespace(name):
+    if kubectl("get", "namespace", name, check=False) is None:
+        kubectl("create", "namespace", name)
+
+
+def write_secret(name, data, namespace=NAMESPACE, kind="Opaque", action="create"):
+    """Le contenu passe par l'entrée standard : il n'apparaît pas dans la liste des processus."""
+    body = {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": name, "namespace": namespace},
+        "type": kind,
+        "stringData": data,
+    }
+    kubectl(action, "-f", "-", stdin=json.dumps(body))
+
+
+def read_secret(name, namespace=NAMESPACE):
+    raw = kubectl("-n", namespace, "get", "secret", name, "-o", "json", check=False)
+    if raw is None:
+        return None
+    data = json.loads(raw).get("data", {})
+    return {key: base64.b64decode(value).decode() for key, value in data.items()}
+
+
+def install_addons():
+    ensure_namespace("istio-system")
+    print(f"Istio {ISTIO_VERSION} : installation...", flush=True)
+    manifest = run(
+        *("docker", "run", "--rm", "-i", f"istio/istioctl:{ISTIO_VERSION}"),
+        *("manifest", "generate", "-f", "-"),
+        stdin=(ADDONS / "istio.yaml").read_text(encoding="utf-8"),
+    )
+    kubectl("apply", "--server-side", "--force-conflicts", "-f", "-", stdin=manifest)
+    kubectl("apply", "-f", str(ADDONS / "network-policies.yaml"))
+    for namespace, target in (
+        ("istio-system", "deployment/istiod"),
+        ("istio-system", "deployment/istio-ingressgateway"),
+        ("kube-system", "daemonset/kube-network-policies"),
+    ):
+        kubectl("-n", namespace, "rollout", "status", target, "--timeout=180s")
+        print(f"  {target} prêt", flush=True)
+
+
+def replace_dev_password(name, user, database, password):
+    """Change le mot de passe dans la base (ses données sont gardées), puis dans le secret."""
+    pod = f"{name}-password"
+    write_secret(pod, {"NEW": password})
+    command = """echo "ALTER ROLE :\\"user\\" PASSWORD :'new'" | psql -v ON_ERROR_STOP=1 -v user="$PGUSER" -v new="$NEW" """
+    body = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+            "name": pod,
+            "namespace": NAMESPACE,
+            "annotations": {"sidecar.istio.io/inject": "false"},
+        },
+        "spec": {
+            "restartPolicy": "Never",
+            "containers": [
+                {
+                    "name": "psql",
+                    "image": "postgres:17-alpine",
+                    "command": ["sh", "-c", command],
+                    "env": [
+                        {"name": "PGHOST", "value": name},
+                        {"name": "PGUSER", "value": user},
+                        {"name": "PGDATABASE", "value": database},
+                        {"name": "PGPASSWORD", "value": "dev"},
+                        {"name": "NEW", "valueFrom": {"secretKeyRef": {"name": pod, "key": "NEW"}}},
+                    ],
+                }
+            ],
+        },
+    }
+    kubectl("create", "-f", "-", stdin=json.dumps(body))
+    phase = "--for=jsonpath={.status.phase}=Succeeded"
+    done = kubectl("-n", NAMESPACE, "wait", phase, f"pod/{pod}", "--timeout=60s", check=False)
+    if done is None:
+        logs = kubectl("-n", NAMESPACE, "logs", pod, check=False)
+        kubectl("-n", NAMESPACE, "delete", "pod,secret", pod)
+        sys.exit(f"{name} : mot de passe non changé, l'ancien reste valable.\n{logs}")
+    write_secret(name, db_secret(user, database, password), action="replace")
+    kubectl("-n", NAMESPACE, "delete", "pod,secret", pod)
+
+
+def db_secret(user, database, password):
+    return {"POSTGRES_USER": user, "POSTGRES_PASSWORD": password, "POSTGRES_DB": database}
+
+
+def create_secrets():
+    ensure_namespace(NAMESPACE)
+    for name, (user, database) in DATABASES.items():
+        current = read_secret(name)
+        password = secrets.token_hex(24)
+        if current is None:
+            write_secret(name, db_secret(user, database, password))
+            print(f"  {name} : mot de passe créé")
+        elif current["POSTGRES_PASSWORD"] == "dev":
+            replace_dev_password(name, user, database, password)
+            print(f"  {name} : mot de passe de développement remplacé")
+        else:
+            print(f"  {name} : déjà là")
+    if read_secret("redis") is None:
+        write_secret("redis", {"REDIS_PASSWORD": secrets.token_hex(24)})
+        print("  redis : mot de passe créé")
+
+
+def create_certificate():
+    if read_secret("parking-manager-tls", "istio-system") is not None:
+        print("  certificat HTTPS : déjà là")
+        return
+    pem = run(
+        *("docker", "run", "--rm", "alpine/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes"),
+        *("-days", "365", "-subj", "/CN=localhost"),
+        *("-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"),
+        *("-keyout", "/dev/stdout", "-out", "/dev/stdout"),
+    )
+    split = pem.index("-----BEGIN CERTIFICATE-----")
+    data = {"tls.key": pem[pem.index("-----BEGIN") : split], "tls.crt": pem[split:]}
+    write_secret("parking-manager-tls", data, "istio-system", "kubernetes.io/tls")
+    print("  certificat HTTPS créé pour localhost")
+
+
+if __name__ == "__main__":
+    print(f"Cluster : {run('kubectl', 'config', 'current-context').strip()}")
+    install_addons()
+    print("Secrets")
+    create_secrets()
+    create_certificate()
+    print("Prêt : kubectl apply -k k8s")

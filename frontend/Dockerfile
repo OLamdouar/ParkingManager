@@ -14,7 +14,13 @@ FROM dev AS build
 RUN npm run build
 
 # Production : fichiers statiques servis par nginx
-FROM nginx:1.27-alpine AS production
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+FROM nginx:1.30-alpine-slim AS production
+# Dernières corrections de sécurité du système
+RUN apk upgrade --no-cache
+COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
+# Sans droits root (101 : utilisateur nginx de l'image)
+USER 101
+EXPOSE 8080
+ENTRYPOINT []
+CMD ["nginx", "-g", "daemon off;"]

@@ -1,0 +1,24 @@
+# L'application seule, sans gateway ni Istio
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - rbac.yaml
+  - network-policies.yaml
+  - redis.yaml
+  - user-db.yaml
+  - parking-db.yaml
+  - notification-db.yaml
+  - user-service.yaml
+  - parking-service.yaml
+  - notification-service.yaml
+  - frontend.yaml
+# Version déployée de chaque image. Les noms sont ceux des images construites sur la machine.
+images:
+  - name: user-service
+    newTag: 2.5.0
+  - name: parking-service
+    newTag: 2.5.0
+  - name: notification-service
+    newTag: 2.5.0
+  - name: frontend
+    newTag: 2.5.0

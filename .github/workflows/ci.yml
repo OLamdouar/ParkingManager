@@ -87,9 +87,15 @@ jobs:
       - uses: actions/checkout@v7
       # kubeconform compare chaque objet au schéma officiel de Kubernetes
       - run: >-
-          kubectl kustomize k8s |
+          kubectl kustomize k8s > app.yaml &&
           docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7
-          -strict -summary -ignore-missing-schemas -
+          -strict -summary -ignore-missing-schemas - < app.yaml
+      # Les règles Istio, que kubeconform ne connaît pas
+      - run: docker run --rm -i istio/istioctl:1.32.2 analyze --use-kube=false - < app.yaml
+      # Trivy cherche les réglages dangereux : root, droits trop larges, secrets...
+      - run: >-
+          docker run --rm -v "$PWD/app.yaml:/work/app.yaml:ro" aquasec/trivy:0.77.0
+          config --severity HIGH,CRITICAL --exit-code 1 /work
 
   images:
     name: Image ${{ matrix.image }}
@@ -118,9 +124,21 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.image }}
-          push: ${{ env.PUBLISH }}
+          load: true
+          # Toujours les dernières corrections de sécurité, même quand le reste vient du cache
+          pull: true
+          no-cache-filters: production
           tags: |
             ${{ env.REPOSITORY }}:${{ steps.version.outputs.tag || 'ci' }}
             ${{ env.REPOSITORY }}:latest
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      # Échoue si une faille grave a déjà une correction : il suffit alors de mettre à jour
+      - run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          "$REPOSITORY:$TAG"
+        env:
+          TAG: ${{ steps.version.outputs.tag || 'ci' }}
+      - run: docker push --all-tags "$REPOSITORY"
+        if: env.PUBLISH == 'true'

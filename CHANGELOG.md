@@ -3,6 +3,34 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 2.5.0 (2026-12-29)
+
+Security: HTTPS, encrypted traffic, and only the connections the application needs.
+
+### Added
+- HTTPS on Kubernetes through an Istio gateway. HTTP is redirected.
+- mTLS between all the pods: traffic is encrypted and each side proves its identity.
+- Each connection is checked twice, by a network policy and by an Istio authorization rule. All the others
+  are refused.
+- One service account per component, without any right on Kubernetes, and two limited roles: `viewer` and
+  `deployer`.
+- `scripts/setup_cluster.py` prepares a cluster: Istio, random passwords, HTTPS certificate.
+- `scripts/security_test.py` tries every allowed and refused connection on the running cluster.
+- Trivy scans the Kubernetes files and the images on every pull request.
+
+### Changed
+- **Breaking:** run `scripts/setup_cluster.py` before `kubectl apply -k k8s`. The data is kept. See the README
+  to come from 2.4.
+- The application is on https://localhost. Istio replaces `ingress-nginx`, which is no longer maintained.
+- Redis needs a password on Kubernetes.
+- Containers run without root or privileges, with a read-only disk.
+
+### Fixed
+- Known security flaws in FastAPI's `starlette`, `protobuf` and nginx, by updating them.
+
+### Removed
+- The development passwords from the Kubernetes files.
+
 ## 2.4.0 (2026-12-29)
 
 Reliability: no lost events, and clear errors.

@@ -1,25 +1,36 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: notification-service
+  name: user-service
   labels:
-    app: notification-service
+    app: user-service
 spec:
-  # Les pods forment un groupe de consommateurs Redis : chaque événement est traité par un seul pod
+  # Les données sont dans user-db : les pods n'ont pas d'état et peuvent être multipliés
   replicas: 2
   selector:
     matchLabels:
-      app: notification-service
+      app: user-service
   template:
     metadata:
       labels:
-        app: notification-service
+        app: user-service
     spec:
+      serviceAccountName: user-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       # Le service crée ses tables au démarrage : attendre que sa base réponde
       initContainers:
         - name: wait-for-db
           image: postgres:17-alpine
-          command: ["sh", "-c", "until pg_isready -h notification-db -t 2; do sleep 1; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          command: ["sh", "-c", "until pg_isready -h user-db -U user_service -t 2; do sleep 1; done"]
           resources:
             requests:
               cpu: 10m
@@ -28,50 +39,62 @@ spec:
               cpu: 100m
               memory: 64Mi
       containers:
-        - name: notification-service
-          image: notification-service
+        - name: user-service
+          image: user-service
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - name: http
-              containerPort: 8002
+              containerPort: 8001
+            - name: grpc
+              containerPort: 50051
           env:
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
-                  name: notification-db
+                  name: user-db
                   key: POSTGRES_USER
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: notification-db
+                  name: user-db
                   key: POSTGRES_PASSWORD
             - name: DB_NAME
               valueFrom:
                 secretKeyRef:
-                  name: notification-db
+                  name: user-db
                   key: POSTGRES_DB
             - name: DATABASE_URL
-              value: "postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@notification-db:5432/$(DB_NAME)"
-            # Redis : événements entre les services
+              value: "postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@user-db:5432/$(DB_NAME)"
+            # Redis : événements (user.deleted / vehicle.deleted)
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis
+                  key: REDIS_PASSWORD
             - name: REDIS_URL
-              value: "redis://redis:6379/0"
+              value: "redis://:$(REDIS_PASSWORD)@redis:6379/0"
           startupProbe:
             httpGet:
               path: /health
-              port: 8002
+              port: 8001
             periodSeconds: 2
             failureThreshold: 60
           # Base injoignable : le pod ne reçoit plus de requêtes, mais il n'est pas redémarré
           readinessProbe:
             httpGet:
               path: /ready
-              port: 8002
+              port: 8001
             periodSeconds: 5
             timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /health
-              port: 8002
+              port: 8001
             periodSeconds: 10
             timeoutSeconds: 3
           # Laisse le temps au cluster de ne plus envoyer de requêtes à un pod qui s'arrête
@@ -90,14 +113,18 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: notification-service
+  name: user-service
   labels:
-    app: notification-service
+    app: user-service
 spec:
   type: ClusterIP
   selector:
-    app: notification-service
+    app: user-service
   ports:
     - name: http
-      port: 8002
+      port: 8001
       targetPort: http
+    # Appels internes de parking-service
+    - name: grpc
+      port: 50051
+      targetPort: grpc

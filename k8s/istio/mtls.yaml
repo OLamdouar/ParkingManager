@@ -1,0 +1,9 @@
+# mTLS : chaque échange entre deux pods est chiffré, et chacun prouve son identité avec un certificat.
+# Istio crée et renouvelle les certificats. STRICT : une connexion non chiffrée est refusée.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+spec:
+  mtls:
+    mode: STRICT
