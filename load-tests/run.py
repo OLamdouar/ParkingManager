@@ -171,7 +171,7 @@ class Cluster:
         text = text.replace("*.parking-manager.svc", f"*.{LOAD}.svc")
         text = re.sub(r"(hosts:\n\s*- )['\"]\*['\"]", rf"\g<1>{LOAD}.test", text)
         assert f"{LOAD}.test" in text and "ns/parking-manager" not in text
-        return re.sub(r"(image: [a-z-]+(?:-service|frontend)):[\d.]+", rf"\g<1>:{self.setup['version']}", text)
+        return re.sub(r"(image: (?:[a-z0-9]+/)?(?:[a-z-]+-service|frontend)):[\d.]+", rf"\g<1>:{self.setup['version']}", text)
 
     @staticmethod
     def wait_autoscaler():

@@ -58,17 +58,11 @@ Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes), Pyt
 # 1. Une seule fois : installer Istio, créer les mots de passe et le certificat HTTPS
 python scripts/setup_cluster.py
 
-# 2. Construire les images (la version est dans k8s/base/kustomization.yaml)
-docker build -t user-service:2.7.0 user-service
-docker build -t parking-service:2.7.0 parking-service
-docker build -t notification-service:2.7.0 notification-service
-docker build -t frontend:2.7.0 frontend
-
-# 3. Déployer
+# 2. Déployer : les images viennent de Docker Hub
 kubectl apply -k k8s
 kubectl -n parking-manager get pods
 
-# 4. Vérifier la sécurité (environ 1 minute)
+# 3. Vérifier la sécurité (environ 1 minute)
 python scripts/security_test.py
 ```
 
@@ -86,12 +80,11 @@ pendant quelques secondes.
 | `redis-cache` | Deployment | 1 | Cache des lectures : le perdre est sans conséquence |
 | `parking-manager` | Gateway Istio | | HTTPS, et mêmes routes que la gateway de Docker Compose |
 
-- Publier une nouvelle version : construire les images avec un nouveau tag, changer `newTag` dans
-  `k8s/base/kustomization.yaml`, puis relancer `kubectl apply -k k8s`. Les pods sont remplacés un par un.
-- Les images sont cherchées d'abord sur la machine, puis sur Docker Hub.
-- Les images construites par GitHub Actions sont publiées sur Docker Hub à chaque tag de version. Pour
-  les utiliser, ajouter `newName: <compte>/<image>` sous chaque image de
-  `k8s/base/kustomization.yaml`.
+- Les images sont publiques sur [Docker Hub](https://hub.docker.com/u/achrafstdioh). Kubernetes utilise d'abord
+  celles de la machine, puis les télécharge.
+- Déployer une nouvelle version : construire les images avec un nouveau numéro, par exemple
+  `docker build -t achrafstdioh/user-service:2.8.0 user-service`, les publier (`docker push`), changer `newTag`
+  dans `k8s/base/kustomization.yaml`, puis relancer `kubectl apply -k k8s`. Les pods sont remplacés un par un.
 - Tout supprimer, **bases comprises** : `kubectl delete -k k8s`
 
 Venir de la version 2.4 ou avant : les données sont gardées. `setup_cluster.py` remplace les mots de passe

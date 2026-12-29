@@ -3,6 +3,11 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## Unreleased
+
+### Changed
+- The images are on Docker Hub, and the Kubernetes files use them: building them is no longer needed.
+
 ## 2.7.0 (2026-12-29)
 
 Read cache: many people can look at the same parkings without asking the database each time.
