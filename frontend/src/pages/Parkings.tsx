@@ -5,12 +5,14 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, type Parking } from '../api'
 import { Dialog, Empty, ErrorNotice, Loading } from '../components/ui'
 import { every, useAction, useParkings } from '../queries'
+import { useSession } from '../session'
 
 const normalize = (s: string) =>
   s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 export function Parkings() {
   const { data, error, isPending, refetch } = useParkings()
+  const { isAdmin } = useSession()
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
   const found = data?.filter((p) => normalize(`${p.name} ${p.address}`).includes(normalize(search.trim())))
@@ -19,9 +21,11 @@ export function Parkings() {
     <>
       <header className="page-head">
         <h1>Où voulez-vous vous garer ?</h1>
-        <button type="button" className="button button-quiet" onClick={() => setAdding(true)}>
-          <Plus size={18} aria-hidden="true" /> Ajouter un parking
-        </button>
+        {isAdmin && (
+          <button type="button" className="button button-quiet" onClick={() => setAdding(true)}>
+            <Plus size={18} aria-hidden="true" /> Ajouter un parking
+          </button>
+        )}
       </header>
       {data && data.length > 0 && (
         <input
@@ -37,7 +41,11 @@ export function Parkings() {
       {error && !data && <ErrorNotice error={error} retry={refetch} />}
       {data?.length === 0 && (
         <Empty title="Aucun parking pour le moment">
-          <p>Ajoutez un premier parking avec son nombre de places.</p>
+          <p>
+            {isAdmin
+              ? 'Ajoutez un premier parking avec son nombre de places.'
+              : "Un administrateur doit d'abord en ajouter un."}
+          </p>
         </Empty>
       )}
       {data && data.length > 0 && found?.length === 0 && (

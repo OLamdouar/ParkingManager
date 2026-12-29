@@ -9,6 +9,7 @@ import { ParkingDetail } from './pages/ParkingDetail'
 import { Parkings } from './pages/Parkings'
 import { Profile } from './pages/Profile'
 import { Reservations } from './pages/Reservations'
+import { SignIn } from './pages/SignIn'
 import { Vehicles } from './pages/Vehicles'
 import { useNotifications } from './queries'
 import { useSession } from './session'
@@ -39,7 +40,7 @@ export function App() {
         </Link>
         <NavLink className="profile-link" to="/profil">
           <CircleUser size={22} aria-hidden="true" />
-          <span>{user?.name ?? (userId ? 'Mon profil' : 'Choisir un profil')}</span>
+          <span>{user?.name ?? 'Se connecter'}</span>
         </NavLink>
       </header>
       <nav className="tabs" aria-label="Navigation principale">
@@ -74,7 +75,7 @@ export function App() {
           <Route path="/reservations" element={<Reservations key={userId} />} />
           <Route path="/vehicules" element={<Vehicles key={userId} />} />
           <Route path="/notifications" element={<Notifications key={userId} />} />
-          <Route path="/profil" element={<Profile />} />
+          <Route path="/profil" element={user ? <Profile user={user} /> : <SignIn />} />
           <Route
             path="*"
             element={

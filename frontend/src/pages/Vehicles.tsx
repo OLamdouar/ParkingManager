@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { api, type Vehicle, type VehicleType } from '../api'
-import { Confirm, Empty, ErrorNotice, Loading, NeedProfile, Plate, VEHICLE_LABEL } from '../components/ui'
+import { Confirm, Empty, ErrorNotice, Loading, NeedSignIn, Plate, VEHICLE_LABEL } from '../components/ui'
 import { useAction, useReservations, useVehicles } from '../queries'
 import { useSession } from '../session'
 
@@ -27,7 +27,7 @@ export function Vehicles() {
         <h1>Mes véhicules</h1>
       </header>
       {userId === null ? (
-        <NeedProfile reason="Vos véhicules sont liés à votre profil." />
+        <NeedSignIn reason="Vos véhicules sont liés à votre compte." />
       ) : (
         <div className="split">
           <div>
