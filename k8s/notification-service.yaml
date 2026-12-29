@@ -5,12 +5,8 @@ metadata:
   labels:
     app: notification-service
 spec:
-  # 1 seul pod : Redis Pub/Sub envoie chaque événement à tous les abonnés, donc 2 pods
-  # enregistreraient chaque notification 2 fois. Recreate évite aussi d'en avoir 2
-  # pendant une mise à jour.
-  replicas: 1
-  strategy:
-    type: Recreate
+  # Les pods forment un groupe de consommateurs Redis : chaque événement est traité par un seul pod
+  replicas: 2
   selector:
     matchLabels:
       app: notification-service
@@ -56,7 +52,7 @@ spec:
                   key: POSTGRES_DB
             - name: DATABASE_URL
               value: "postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@notification-db:5432/$(DB_NAME)"
-            # Redis : bus d'événements (reservation.created / reservation.cancelled)
+            # Redis : événements entre les services
             - name: REDIS_URL
               value: "redis://redis:6379/0"
           startupProbe:
@@ -65,12 +61,13 @@ spec:
               port: 8002
             periodSeconds: 2
             failureThreshold: 60
+          # Base injoignable : le pod ne reçoit plus de requêtes, mais il n'est pas redémarré
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: 8002
             periodSeconds: 5
-            timeoutSeconds: 3
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /health

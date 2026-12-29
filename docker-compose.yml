@@ -20,6 +20,10 @@ x-postgres: &postgres
 services:
   redis:
     image: redis:7-alpine
+    # Chaque événement est écrit sur le disque avant d'être accepté : il survit à un arrêt de Redis
+    command: redis-server --appendonly yes --appendfsync always
+    volumes:
+      - redis-data:/data
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
@@ -69,6 +73,7 @@ services:
     command: uvicorn src.main:app --host 0.0.0.0 --port 8001 --reload --reload-dir src
     environment:
       DATABASE_URL: postgresql+psycopg://user_service:dev@user-db:5432/users
+      REDIS_URL: redis://redis:6379/0
       # Docker Desktop (Windows / macOS) ne transmet pas toujours les événements de fichiers
       WATCHFILES_FORCE_POLLING: "true"
     ports:
@@ -80,8 +85,10 @@ services:
     depends_on:
       user-db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/ready')"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -107,7 +114,7 @@ services:
       user-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -130,7 +137,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/ready')"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -173,6 +180,7 @@ networks:
   notification-data:
 
 volumes:
+  redis-data:
   user-db-data:
   parking-db-data:
   notification-db-data:
