@@ -17,6 +17,7 @@ TEST_URL = make_url(
 )
 os.environ["DATABASE_URL"] = TEST_URL.render_as_string(hide_password=False)
 
+import tests.login  # noqa: E402,F401  (clé de test, avant src.config)
 from src.db import Base, create_tables, engine  # noqa: E402  (après DATABASE_URL)
 
 

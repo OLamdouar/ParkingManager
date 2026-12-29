@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { App } from './App'
 import { ToastProvider } from './components/Toast'
+import { prepareInstall } from './install'
 import { retryDelay, shouldRetry } from './retry'
 import { SessionProvider } from './session'
 import './styles.css'
@@ -22,6 +23,8 @@ const queryClient = new QueryClient({
     mutations: { retry: false, networkMode: 'always' },
   },
 })
+
+prepareInstall()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

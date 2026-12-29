@@ -2,6 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter
 
+from src.auth import Admin
 from src.clients.cache import cached
 from src.routes.common import Limit, Offset, errors
 from src.schemas import Spot, SpotStatus, SpotStatusUpdate, VehicleType
@@ -39,9 +40,9 @@ def get_spot(spot_id: int) -> Spot:
 
 @router.patch(
     "/spots/{spot_id}",
-    summary="Changer le statut d'une place",
+    summary="Changer le statut d'une place (administrateur)",
     responses=errors({**SPOT_NOT_FOUND, 409: "La place a une réservation en cours"}),
 )
-def update_spot_status(spot_id: int, data: SpotStatusUpdate) -> Spot:
+def update_spot_status(spot_id: int, data: SpotStatusUpdate, caller: Admin) -> Spot:
     """Une place réservée ne peut pas repasser à `free` : il faut annuler la réservation."""
     return service.update_status(spot_id, data.status)

@@ -76,6 +76,11 @@ spec:
                   key: REDIS_PASSWORD
             - name: REDIS_URL
               value: "redis://:$(REDIS_PASSWORD)@redis:6379/0"
+          volumeMounts:
+            # Vérifie les jetons de connexion, sans pouvoir en créer
+            - name: jwt-public
+              mountPath: /etc/jwt/public
+              readOnly: true
           startupProbe:
             httpGet:
               path: /health
@@ -109,6 +114,10 @@ spec:
               # Un processus Python utilise environ un cœur au maximum
               cpu: "1"
               memory: 256Mi
+      volumes:
+        - name: jwt-public
+          secret:
+            secretName: jwt-public
 ---
 apiVersion: v1
 kind: Service

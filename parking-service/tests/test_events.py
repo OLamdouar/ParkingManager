@@ -14,8 +14,9 @@ from src.clients import event_bus, user_client
 from src.clients.event_consumer import consume_forever
 from src.main import app
 from src.services import outbox, user_events
+from tests.login import as_user
 
-client = TestClient(app)  # sans "with" : les threads d'arrière-plan ne sont pas démarrés
+client = TestClient(app, headers=as_user(1, admin=True))  # sans "with" : les threads d'arrière-plan ne sont pas démarrés
 
 VEHICLES = [
     {"id": 1, "user_id": 1, "plate": "AB-123-CD", "vehicle_type": "car"},
@@ -47,7 +48,7 @@ def make_parking(name="Centre"):
 
 def reserve(pid, vehicle_id=1):
     return client.post(
-        f"/parkings/{pid}/reservations", json={"user_id": 1, "vehicle_id": vehicle_id}
+        f"/parkings/{pid}/reservations", json={"vehicle_id": vehicle_id}
     )
 
 

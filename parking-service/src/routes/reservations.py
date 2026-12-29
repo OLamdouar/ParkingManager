@@ -2,13 +2,23 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Header
 
+from src.auth import Admin, Caller, SignedIn, own_or_chosen
+from src.errors import NotFoundError
 from src.routes.common import Limit, Offset, errors
-from src.schemas import Reservation, ReservationIn
+from src.schemas import Reservation, ReservationIn, ReservationRequest
 from src.services import reservations as service
 
 router = APIRouter(tags=["reservations"])
 
 RESERVATION_NOT_FOUND = errors({404: "Réservation introuvable"})
+
+
+def _own_reservation(reservation_id: int, caller: Caller) -> Reservation:
+    """404 aussi pour la réservation d'un autre : ne pas révéler qu'elle existe."""
+    reservation = service.get_reservation(reservation_id)
+    if not caller.can_see(reservation.user_id):
+        raise NotFoundError("Réservation introuvable")
+    return reservation
 
 
 @router.post(
@@ -26,33 +36,36 @@ RESERVATION_NOT_FOUND = errors({404: "Réservation introuvable"})
 )
 def create_reservation(
     parking_id: int,
-    data: ReservationIn,
+    data: ReservationRequest,
+    caller: SignedIn,
     idempotency_key: Annotated[Optional[str], Header(min_length=8, max_length=100)] = None,
 ) -> Reservation:
-    """Attribue une place libre du même type que le véhicule de l'utilisateur.
+    """Attribue à la personne connectée une place libre du même type que son véhicule.
 
     Avec l'en-tête `Idempotency-Key`, la même demande peut être envoyée plusieurs fois : elle
     ne crée qu'une réservation et renvoie toujours le premier résultat.
     """
-    return service.create_reservation(parking_id, data, idempotency_key)
+    booking = ReservationIn(user_id=caller.id, vehicle_id=data.vehicle_id)
+    return service.create_reservation(parking_id, booking, idempotency_key)
 
 
 @router.get(
     "/parkings/{parking_id}/reservations",
-    summary="Lister les réservations d'un parking",
+    summary="Lister les réservations d'un parking (administrateur)",
     responses=errors({404: "Parking introuvable"}),
 )
 def list_parking_reservations(
-    parking_id: int, limit: Limit = None, offset: Offset = 0
+    parking_id: int, caller: Admin, limit: Limit = None, offset: Offset = 0
 ) -> list[Reservation]:
     return service.list_parking_reservations(parking_id, limit, offset)
 
 
-@router.get("/reservations", summary="Lister les réservations")
+@router.get("/reservations", summary="Mes réservations")
 def list_reservations(
-    user_id: Optional[int] = None, limit: Limit = None, offset: Offset = 0
+    caller: SignedIn, user_id: Optional[int] = None, limit: Limit = None, offset: Offset = 0
 ) -> list[Reservation]:
-    return service.list_reservations(user_id, limit, offset)
+    """`user_id` : un autre utilisateur, pour un administrateur."""
+    return service.list_reservations(own_or_chosen(caller, user_id), limit, offset)
 
 
 @router.get(
@@ -60,8 +73,8 @@ def list_reservations(
     summary="Détail d'une réservation",
     responses=RESERVATION_NOT_FOUND,
 )
-def get_reservation(reservation_id: int) -> Reservation:
-    return service.get_reservation(reservation_id)
+def get_reservation(reservation_id: int, caller: SignedIn) -> Reservation:
+    return _own_reservation(reservation_id, caller)
 
 
 @router.delete(
@@ -70,5 +83,5 @@ def get_reservation(reservation_id: int) -> Reservation:
     summary="Annuler une réservation et libérer la place",
     responses=RESERVATION_NOT_FOUND,
 )
-def cancel_reservation(reservation_id: int) -> None:
-    service.cancel_reservation(reservation_id)
+def cancel_reservation(reservation_id: int, caller: SignedIn) -> None:
+    service.cancel_reservation(_own_reservation(reservation_id, caller).id)

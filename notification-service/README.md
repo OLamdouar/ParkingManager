@@ -26,7 +26,7 @@ Le service lit le stream `reservation-events`. Ses pods forment un groupe de con
 |---|---|---|
 | GET | `/health` | Le service est démarré |
 | GET | `/ready` | Le service et sa base répondent |
-| GET | `/notifications` | Notifications reçues (filtres `user_id`, `event` ; pagination `limit`, `offset`) |
+| GET | `/notifications` | Mes notifications (filtre `event`, et `user_id` pour un administrateur ; pagination `limit`, `offset`) |
 | GET | `/notifications/{id}` | Détail d'une notification |
 
 Variable d'environnement : `REDIS_URL` (défaut `redis://localhost:6379/0`, dans Kubernetes `redis://redis:6379/0`).
@@ -39,14 +39,15 @@ Si Redis est arrêté, le service réessaie de se connecter toutes les 2 seconde
 docker compose up -d redis notification-db     # à lancer à la racine du projet
 pip install -r requirements-dev.txt
 pytest
-uvicorn src.main:app --reload --port 8002
+docker compose cp notification-service:/etc/jwt/public/public.pem .   # clé qui vérifie les jetons de connexion
+JWT_PUBLIC_KEY_FILE=public.pem uvicorn src.main:app --reload --port 8002
 ```
 
 Tester les événements à la main avec Redis :
 
 ```bash
 docker compose exec redis redis-cli XADD reservation-events '*' payload '{"event":"reservation.created","reservation_id":1,"parking_name":"Centre","spot_number":1,"vehicle_type":"car","plate":"AB-123-CD","user_id":1}'
-curl http://localhost:8002/notifications
+docker compose logs --tail 5 notification-service
 ```
 
 ## Docker

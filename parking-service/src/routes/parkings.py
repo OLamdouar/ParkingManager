@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from src.auth import Admin
 from src.clients.cache import ALL_PARKINGS, cached
 from src.routes.common import Limit, Offset, errors
 from src.schemas import Availability, Parking, ParkingIn, ParkingUpdate
@@ -10,8 +11,8 @@ router = APIRouter(prefix="/parkings", tags=["parkings"])
 NOT_FOUND = errors({404: "Parking introuvable"})
 
 
-@router.post("", status_code=201, summary="Créer un parking et générer ses places")
-def create_parking(data: ParkingIn) -> Parking:
+@router.post("", status_code=201, summary="Créer un parking et générer ses places (administrateur)")
+def create_parking(data: ParkingIn, caller: Admin) -> Parking:
     return service.create_parking(data)
 
 
@@ -27,18 +28,18 @@ def get_parking(parking_id: int):
     return cached(parking_id, "detail", lambda: service.get_parking(parking_id))
 
 
-@router.patch("/{parking_id}", summary="Modifier le nom ou l'adresse", responses=NOT_FOUND)
-def update_parking(parking_id: int, data: ParkingUpdate) -> Parking:
+@router.patch("/{parking_id}", summary="Modifier le nom ou l'adresse (administrateur)", responses=NOT_FOUND)
+def update_parking(parking_id: int, data: ParkingUpdate, caller: Admin) -> Parking:
     return service.update_parking(parking_id, data)
 
 
 @router.delete(
     "/{parking_id}",
     status_code=204,
-    summary="Supprimer un parking, ses places et ses réservations",
+    summary="Supprimer un parking, ses places et ses réservations (administrateur)",
     responses=NOT_FOUND,
 )
-def delete_parking(parking_id: int) -> None:
+def delete_parking(parking_id: int, caller: Admin) -> None:
     service.delete_parking(parking_id)
 
 

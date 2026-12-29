@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { api, newRequestKey, toApiError } from './api'
+import { api, newRequestKey, toApiError, whenSignedOut } from './api'
 import { retryDelay, shouldRetry } from './retry'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -26,13 +26,13 @@ test('une panne indique le service concerné', () => {
 test('une réservation envoie le bon corps et sa clé à la gateway', async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ id: 1 }, { status: 201 }))
   vi.stubGlobal('fetch', fetch)
-  await api.reserve(3, 1, 2, 'cle-unique')
+  await api.reserve(3, 2, 'cle-unique')
   const [url, init] = fetch.mock.calls[0]
   expect(url).toBe('/api/parkings/3/reservations')
   expect(init).toMatchObject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'cle-unique' },
-    body: '{"user_id":1,"vehicle_id":2}',
+    body: '{"vehicle_id":2}',
   })
 })
 
@@ -65,7 +65,7 @@ test('une réponse trop lente devient une erreur claire', async () => {
   await expect(api.parkings()).rejects.toMatchObject({ kind: 'timeout' })
   // Une écriture sans clé a peut-être abouti : l'utilisateur doit vérifier
   await expect(api.deleteVehicle(1)).rejects.toMatchObject({ advice: expect.stringMatching(/vérifiez/) })
-  await expect(api.reserve(1, 1, 1, 'cle')).rejects.toMatchObject({
+  await expect(api.reserve(1, 1, 'cle')).rejects.toMatchObject({
     advice: expect.not.stringMatching(/vérifiez/),
   })
 })
@@ -76,4 +76,52 @@ test('seules les pannes passagères sont réessayées, deux fois au plus', () =>
   for (const status of [404, 409, 422, 500])
     expect(shouldRetry(0, toApiError(status, null, '/parkings'))).toBe(false)
   expect([0, 1].map(retryDelay)).toEqual([500, 1000])
+})
+
+/** Faux serveur : le jeton est expiré tant que /auth/refresh n'a pas réussi. */
+function expiredServer(refreshStatus: number) {
+  let fresh = false
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    calls.push(`${init.method} ${url}`)
+    if (url === '/api/auth/refresh') {
+      fresh = refreshStatus === 200
+      return Response.json({}, { status: refreshStatus })
+    }
+    return fresh ? Response.json([]) : Response.json({ detail: 'Session expirée' }, { status: 401 })
+  })
+  return calls
+}
+
+test('un jeton expiré est renouvelé une seule fois, puis les demandes sont répétées', async () => {
+  const calls = expiredServer(200)
+  await Promise.all([api.reservations(), api.notifications(), api.vehicles(1)])
+  expect(calls.filter((c) => c === 'POST /api/auth/refresh')).toHaveLength(1)
+  expect(calls.filter((c) => c === 'GET /api/reservations')).toHaveLength(2)
+})
+
+test('une session terminée demande de se reconnecter', async () => {
+  const signedOut = vi.fn()
+  whenSignedOut(signedOut)
+  const calls = expiredServer(401)
+  await expect(api.reserve(1, 1, 'cle')).rejects.toMatchObject({ kind: 'signedOut' })
+  expect(signedOut).toHaveBeenCalledOnce()
+  expect(calls).toHaveLength(2) // la réservation n'est pas envoyée une deuxième fois
+})
+
+test('une panne pendant le renouvellement ne déconnecte pas', async () => {
+  const signedOut = vi.fn()
+  whenSignedOut(signedOut)
+  expiredServer(503)
+  await expect(api.reservations()).rejects.toMatchObject({ kind: 'unavailable' })
+  expect(signedOut).not.toHaveBeenCalled()
+})
+
+test('un mauvais mot de passe ne ressemble pas à une session expirée', async () => {
+  const body = { detail: 'Email ou mot de passe incorrect' }
+  vi.stubGlobal('fetch', async () => Response.json(body, { status: 401 }))
+  await expect(api.logIn({ email: 'a@b.fr', password: 'x' })).rejects.toMatchObject({
+    kind: 'invalid',
+    message: 'Email ou mot de passe incorrect.',
+  })
 })

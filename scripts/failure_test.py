@@ -4,9 +4,11 @@
     python scripts/failure_test.py                      # projet Compose par défaut
     python scripts/failure_test.py <projet> <url>       # autre projet, autre gateway
 
+Il se connecte avec le compte administrateur de développement (ou ADMIN_EMAIL et ADMIN_PASSWORD).
 Durée : moins d'une minute. Le script crée ses propres utilisateurs et parkings, et les supprime.
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -22,19 +24,25 @@ MAX_WAIT = 5  # secondes, la limite de l'interface : même une erreur doit arriv
 
 failures = []
 expected = {}  # id de réservation -> événements attendus
+cookies = {"admin": "", "user": ""}  # jetons des deux personnes connectées
 
 
-def call(method, path, body=None, **headers):
+def call(method, path, body=None, who="user", **headers):
     request = urllib.request.Request(
         BASE + path,
         method=method,
         data=None if body is None else json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", **headers},
+        headers={"Content-Type": "application/json", "Cookie": cookies[who], **headers},
     )
     start = time.monotonic()
     try:
         with urllib.request.urlopen(request, timeout=15) as reply:
             status, raw = reply.status, reply.read()
+            for cookie in reply.headers.get_all("Set-Cookie") or []:
+                name_value = cookie.split(";")[0]
+                # Supprimer le compte efface le cookie, mais le bilan doit encore lire ses notifications
+                if name_value.startswith("access_token=") and len(name_value) > 20:
+                    cookies[who] = name_value
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()
     duration = time.monotonic() - start
@@ -86,9 +94,19 @@ def stopped(*services):
 
 
 run = uuid.uuid4().hex[:6].upper()
-_, user = call("POST", "/users", {"name": "Test de panne", "email": f"{run}@example.com"})
+admin_account = {
+    "email": os.getenv("ADMIN_EMAIL", "admin@example.com"),
+    "password": os.getenv("ADMIN_PASSWORD", "admin-dev-only"),
+}
+if call("POST", "/auth/login", admin_account, who="admin")[0] != 200:
+    sys.exit("Connexion administrateur refusée : préciser ADMIN_EMAIL et ADMIN_PASSWORD")
+_, user = call(
+    "POST",
+    "/auth/register",
+    {"name": "Test de panne", "email": f"{run}@example.com", "password": uuid.uuid4().hex},
+)
 _, parking = call(
-    "POST", "/parkings", {"name": f"Panne {run}", "address": "-", "car_spots": 20}
+    "POST", "/parkings", {"name": f"Panne {run}", "address": "-", "car_spots": 20}, who="admin"
 )
 vehicles = [
     call("POST", f"/users/{user['id']}/vehicles", {"plate": f"{run}-{i}", "vehicle_type": "car"})[1]
@@ -101,7 +119,7 @@ def reserve(i, key=None):
     status, reservation = call(
         "POST",
         f"/parkings/{parking['id']}/reservations",
-        {"user_id": user["id"], "vehicle_id": vehicles[i]["id"]},
+        {"vehicle_id": vehicles[i]["id"]},
         **headers,
     )
     if status == 201:
@@ -110,7 +128,7 @@ def reserve(i, key=None):
 
 
 def notifications():
-    status, found = call("GET", f"/notifications?user_id={user['id']}")
+    status, found = call("GET", "/notifications")
     return found if status == 200 else None
 
 
@@ -149,6 +167,7 @@ key = uuid.uuid4().hex
 with stopped("user-service"):
     check(reserve(2, key)[0] == 503, "une nouvelle réservation répond 503")
     check(works("/parkings"), "les parkings fonctionnent")
+    check(works("/reservations"), "les personnes connectées le restent")
     check(call("DELETE", f"/reservations/{first['id']}")[0] == 204, "l'annulation fonctionne")
     expected[first["id"]].append("reservation.cancelled")
 check(wait_until(lambda: reserve(2, key)[0] == 201), "la même demande réussit ensuite")
@@ -157,7 +176,7 @@ check(status == 201, "répétée, elle renvoie la même réservation")
 
 with stopped("user-db", "notification-db"):
     together(
-        (lambda: call("GET", "/users")[0] == 503, "les utilisateurs répondent 503"),
+        (lambda: call("GET", "/users/me")[0] == 503, "les utilisateurs répondent 503"),
         (lambda: call("GET", "/notifications")[0] == 503, "les notifications répondent 503"),
         (lambda: reserve(3)[0] == 503, "une nouvelle réservation répond 503"),
         (lambda: works("/parkings"), "les parkings fonctionnent"),
@@ -165,7 +184,7 @@ with stopped("user-db", "notification-db"):
     call("DELETE", f"/reservations/{third['id']}")
     expected[third["id"]].append("reservation.cancelled")
 together(
-    (lambda: wait_until(lambda: works("/users")), "les utilisateurs reviennent"),
+    (lambda: wait_until(lambda: works("/users/me")), "les utilisateurs reviennent"),
     (
         lambda: wait_until(lambda: received(third["id"], "reservation.cancelled")),
         "l'événement est enregistré au retour de la base",
@@ -176,7 +195,7 @@ with stopped("parking-db"):
     together(
         # Pas /parkings : le cache peut encore répondre pendant quelques secondes
         (lambda: call("GET", "/reservations")[0] == 503, "les réservations répondent 503"),
-        (lambda: works("/users") and notifications() is not None, "le reste fonctionne"),
+        (lambda: works("/users/me") and notifications() is not None, "le reste fonctionne"),
     )
 check(wait_until(lambda: works("/parkings")), "les parkings reviennent")
 
@@ -190,7 +209,7 @@ check(
 )
 
 print("Bilan")
-_, remaining = call("GET", f"/reservations?user_id={user['id']}")
+_, remaining = call("GET", "/reservations")
 call("DELETE", f"/users/{user['id']}")
 for reservation in remaining:
     expected[reservation["id"]].append("reservation.cancelled")
@@ -202,7 +221,7 @@ want = sorted((rid, event) for rid, events in expected.items() for event in even
 check(got == want, f"{total} événements attendus, chacun reçu exactement une fois ({len(got)} reçus)")
 _, places = call("GET", f"/parkings/{parking['id']}/availability")
 check(places["availability"]["car"]["free"] == 20, "toutes les places sont de nouveau libres")
-call("DELETE", f"/parkings/{parking['id']}")
+call("DELETE", f"/parkings/{parking['id']}", who="admin")
 
 print(f"\n{len(failures)} échec(s)" if failures else "\nTout est vérifié")
 sys.exit(1 if failures else 0)

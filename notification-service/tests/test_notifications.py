@@ -16,8 +16,9 @@ from src.routes import health
 from src.services import listener
 from src.services.listener import consume_forever
 from src.services.notifications import handle_event, list_notifications
+from tests.login import as_user
 
-client = TestClient(app)  # sans "with" : le listener Redis n'est pas démarré dans les tests
+client = TestClient(app, headers=as_user(1))  # sans "with" : le listener Redis n'est pas démarré dans les tests
 
 CREATED = {
     "event": "reservation.created",
@@ -60,8 +61,8 @@ def test_invalid_json_is_ignored():
 def test_filter_by_user():
     handle_event(json.dumps(CREATED))
     handle_event(json.dumps({**CREATED, "user_id": 2}))
-    assert len(client.get("/notifications").json()) == 2
-    only_2 = client.get("/notifications", params={"user_id": 2}).json()
+    assert len(list_notifications()) == 2
+    only_2 = client.get("/notifications", headers=as_user(2)).json()
     assert len(only_2) == 1 and only_2[0]["user_id"] == 2
 
 

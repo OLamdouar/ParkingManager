@@ -16,3 +16,21 @@ OUTBOX_RETRY_DELAY = float(os.getenv("OUTBOX_RETRY_DELAY", "2"))
 DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql+psycopg://user_service:dev@127.0.0.1:5433/users"
 )
+
+# Clé publique qui vérifie les jetons de connexion (voir auth.py)
+JWT_PUBLIC_KEY_FILE = os.getenv("JWT_PUBLIC_KEY_FILE", "/etc/jwt/public/public.pem")
+
+# Connexion. La clé privée signe les jetons : seul ce service la possède.
+JWT_PRIVATE_KEY_FILE = os.getenv("JWT_PRIVATE_KEY_FILE", "/etc/jwt/private/private.pem")
+ACCESS_TTL = int(os.getenv("ACCESS_TTL", "900"))  # jeton : 15 minutes
+SESSION_TTL = int(os.getenv("SESSION_TTL", str(30 * 24 * 3600)))  # sans revenir : 30 jours
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true") == "true"  # cookies envoyés en HTTPS seulement
+COOKIE_PATH = os.getenv("COOKIE_PATH", "/api")  # chemin de l'API vu par le navigateur
+
+# Après trop d'échecs, un compte refuse toute connexion pendant un moment
+MAX_LOGIN_FAILURES = int(os.getenv("MAX_LOGIN_FAILURES", "10"))
+LOGIN_FAILURE_WINDOW = int(os.getenv("LOGIN_FAILURE_WINDOW", "900"))
+
+# Compte administrateur, créé au démarrage s'il n'existe pas
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")

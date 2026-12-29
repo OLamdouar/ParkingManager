@@ -16,13 +16,13 @@ resources:
 images:
   - name: user-service
     newName: achrafstdioh/user-service
-    newTag: 2.7.0
+    newTag: 3.0.0
   - name: parking-service
     newName: achrafstdioh/parking-service
-    newTag: 2.7.0
+    newTag: 3.0.0
   - name: notification-service
     newName: achrafstdioh/notification-service
-    newTag: 2.7.0
+    newTag: 3.0.0
   - name: frontend
     newName: achrafstdioh/frontend
-    newTag: 2.7.0
+    newTag: 3.0.0

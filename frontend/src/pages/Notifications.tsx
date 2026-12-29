@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Empty, ErrorNotice, Loading, NeedProfile, Plate } from '../components/ui'
+import { Empty, ErrorNotice, Loading, NeedSignIn, Plate } from '../components/ui'
 import { lastRead, markRead, title } from '../notifications'
 import { useNotifications } from '../queries'
 import { useSession } from '../session'
@@ -21,7 +21,7 @@ export function Notifications() {
         <h1>Notifications</h1>
       </header>
       {userId === null ? (
-        <NeedProfile reason="Les notifications concernent vos réservations." />
+        <NeedSignIn reason="Les notifications concernent vos réservations." />
       ) : error && !data ? (
         <ErrorNotice error={error} retry={refetch} />
       ) : !data ? (

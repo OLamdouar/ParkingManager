@@ -4,15 +4,16 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, newRequestKey, type Parking, type Spot } from '../api'
 import { LotMap } from '../components/LotMap'
-import { Confirm, Empty, ErrorNotice, Loading, Plate } from '../components/ui'
+import { Confirm, Empty, ErrorNotice, Loading, Plate, SignInLink } from '../components/ui'
 import { every, useAction, useReservations, useVehicles } from '../queries'
 import { isTemporary } from '../retry'
 import { useSession } from '../session'
 
 export function ParkingDetail() {
   const id = Number(useParams().id)
-  const { userId } = useSession()
-  const [managing, setManaging] = useState(false)
+  const { userId, isAdmin } = useSession()
+  const [wantsToManage, setManaging] = useState(false)
+  const managing = isAdmin && wantsToManage
   const parking = useQuery({ queryKey: ['parking', id], queryFn: () => api.parking(id) })
   const spots = useQuery({
     queryKey: ['spots', id],
@@ -61,14 +62,16 @@ export function ParkingDetail() {
           <h1>{parking.data.name}</h1>
           <p>{parking.data.address}</p>
         </div>
-        <button
-          type="button"
-          className="button button-quiet"
-          aria-pressed={managing}
-          onClick={() => setManaging(!managing)}
-        >
-          {managing ? 'Terminer' : 'Gérer ce parking'}
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            className="button button-quiet"
+            aria-pressed={managing}
+            onClick={() => setManaging(!managing)}
+          >
+            {managing ? 'Terminer' : 'Gérer ce parking'}
+          </button>
+        )}
       </header>
       <div className="detail">
         <aside className="panel">
@@ -110,7 +113,7 @@ function Reserve({ parking, spots }: { parking: Parking; spots: Spot[] }) {
   const request = useRef<{ vehicleId: number; key: string } | null>(null)
   const reserve = useAction(
     (r: { vehicleId: number; key: string }) =>
-      api.reserve(parking.id, userId!, r.vehicleId, r.key),
+      api.reserve(parking.id, r.vehicleId, r.key),
     { success: (r) => `Place ${r.spot_number} réservée`, repeatable: true },
   )
   function submit(vehicleId: number) {
@@ -123,10 +126,8 @@ function Reserve({ parking, spots }: { parking: Parking; spots: Spot[] }) {
     return (
       <>
         <h2>Réserver une place</h2>
-        <p>Il faut un profil et un véhicule pour réserver.</p>
-        <Link className="button button-wide" to="/profil">
-          Choisir un profil
-        </Link>
+        <p>Il faut un compte et un véhicule pour réserver.</p>
+        <SignInLink wide />
       </>
     )
   if (vehicles.error && !vehicles.data)

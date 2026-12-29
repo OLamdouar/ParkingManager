@@ -9,7 +9,7 @@ Images: <https://hub.docker.com/u/achrafstdioh>
 
 ## 1. What the application does
 
-ParkingManager lets a driver register vehicles (cars or motorcycles), find a parking, reserve a spot
+ParkingManager lets a driver create an account, register vehicles (cars or motorcycles), find a parking, reserve a spot
 of the right type, cancel the reservation, and read a notification for each of those events.
 
 | Parkings with their free spots | A parking and its map |
@@ -20,9 +20,12 @@ of the right type, cancel the reservation, and read a notification for each of t
 |---|---|
 | ![Reservations](images/reservations.png) | ![Notifications](images/notifications.png) |
 
-The same interface works on a phone:
+The same interface works on a phone, where it can be installed like an application (PWA). It opens without a
+network and still shows your reserved spot, which is useful in an underground car park:
 
-<img src="images/mobile.png" alt="Mobile view" width="260">
+| On a phone | Creating an account | Without a network |
+|---|---|---|
+| <img src="images/mobile.png" alt="Mobile view" width="240"> | <img src="images/sign-up.png" alt="Sign-up page" width="240"> | <img src="images/offline.png" alt="Reservations shown without a network" width="240"> |
 
 ## 2. Architecture
 
@@ -49,7 +52,7 @@ flowchart LR
 
 | Service | Responsible for |
 |---|---|
-| `user-service` | Users and their vehicles |
+| `user-service` | Accounts, login and vehicles |
 | `parking-service` | Parkings, spots and reservations |
 | `notification-service` | Notifications created from the events |
 
@@ -99,6 +102,19 @@ The full description (routes, tables, events, failures) is in [ARCHITECTURE.md](
 
 ## 5. Security
 
+### Login
+
+Passwords are stored as Argon2id hashes in the database of `user-service`, never as typed. After a login, the browser
+receives a signed token (JWT) that expires after 15 minutes, and a session that renews it for 30 days. Both are in
+cookies that JavaScript cannot read.
+
+`user-service` signs the tokens with a private key that only it has. The other services check them with the public
+key, without a call: login adds no request between services, and people already logged in are not affected if
+`user-service` stops for a few minutes. The user's id always comes from the token, so nobody can reserve, read or
+cancel in someone else's name. Only an administrator can add, edit or delete parkings.
+
+### In the cluster
+
 Only the connections the application needs are allowed. For example, `parking-service` can reach its own
 database, the two Redis and the gRPC port of `user-service`, and nothing else.
 
@@ -111,15 +127,15 @@ database, the two Redis and the gRPC port of `user-service`, and nothing else.
 - **Random passwords** created in the cluster, never stored in Git.
 - **Containers** without root, without privileges and with a read-only disk.
 
-I verified it on the running cluster with a script of 54 checks. Temporary pods imitate `parking-service` with
+I verified it on the running cluster with a script of 66 checks. Temporary pods imitate `parking-service` with
 one protection missing at a time (no authorized label, no encryption, wrong identity): all their connections
 are refused, while the real identity reaches exactly its four destinations. Docker Desktop ignores network
 policies by default, which I only found by testing them, so the project installs the component that applies them.
 
 ## 6. Tests and continuous integration
 
-The Python tests run against a real PostgreSQL. They cover the routes, the gRPC errors, the events and the
-simultaneous reservations. GitHub Actions runs them on every pull request, with the frontend tests, a check
+The Python tests run against a real PostgreSQL. They cover the routes, the login and
+everyone's rights, the gRPC errors, the events and the simultaneous reservations. GitHub Actions runs them on every pull request, with the frontend tests, a check
 of the Kubernetes files, the build of the images, and a scan of both for known security flaws.
 
 ## 7. How to run it

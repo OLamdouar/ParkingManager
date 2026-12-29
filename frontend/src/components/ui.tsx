@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { ApiError, type VehicleType } from '../api'
 
 export const VEHICLE_LABEL: Record<VehicleType, string> = { car: 'Voiture', motorcycle: 'Moto' }
@@ -13,7 +13,7 @@ export const Plate = ({ children }: { children: string }) => (
 
 /** Ce qui s'est passé, et que faire. */
 export const errorText = (error: Error) =>
-  error instanceof ApiError ? `${error.message} ${error.advice}` : error.message
+  error instanceof ApiError ? `${error.message} ${error.advice}`.trim() : error.message
 
 export function ErrorNotice({ error, retry }: { error: Error; retry?: () => void }) {
   return (
@@ -41,12 +41,20 @@ export const Empty = ({ title, children }: { title: string; children?: ReactNode
   </div>
 )
 
-export const NeedProfile = ({ reason }: { reason: string }) => (
-  <Empty title="Choisissez d'abord un profil">
-    <p>{reason}</p>
-    <Link className="button" to="/profil">
-      Choisir un profil
+/** Mène à la page de connexion, puis revient à la page actuelle. */
+export function SignInLink({ wide = false }: { wide?: boolean }) {
+  const { pathname } = useLocation()
+  return (
+    <Link className={wide ? 'button button-wide' : 'button'} to="/profil" state={{ from: pathname }}>
+      Se connecter
     </Link>
+  )
+}
+
+export const NeedSignIn = ({ reason }: { reason: string }) => (
+  <Empty title="Connectez-vous d'abord">
+    <p>{reason}</p>
+    <SignInLink />
   </Empty>
 )
 

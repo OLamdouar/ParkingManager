@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Reservation } from '../api'
-import { Confirm, Empty, ErrorNotice, Loading, NeedProfile, Plate } from '../components/ui'
+import { Confirm, Empty, ErrorNotice, Loading, NeedSignIn, Plate } from '../components/ui'
 import { useAction, useParkings, useReservations } from '../queries'
 import { useSession } from '../session'
 
@@ -22,7 +22,7 @@ export function Reservations() {
         <h1>Mes réservations</h1>
       </header>
       {userId === null ? (
-        <NeedProfile reason="Vos réservations sont liées à votre profil." />
+        <NeedSignIn reason="Vos réservations sont liées à votre compte." />
       ) : error && !data ? (
         <ErrorNotice error={error} retry={refetch} />
       ) : !data ? (

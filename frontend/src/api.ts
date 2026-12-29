@@ -7,7 +7,9 @@ export interface User {
   id: number
   name: string
   email: string
+  is_admin: boolean
 }
+export type UserInput = Pick<User, 'name' | 'email'>
 export interface Vehicle {
   id: number
   user_id: number
@@ -58,6 +60,8 @@ export type ErrorKind =
   | 'conflict'
   | 'invalid'
   | 'notFound'
+  | 'signedOut'
+  | 'forbidden'
   | 'other'
 
 export class ApiError extends Error {
@@ -78,7 +82,7 @@ const READ_TIMEOUT = 5_000
 const WRITE_TIMEOUT = 10_000
 
 function serviceName(path: string): string {
-  if (/^\/(users|vehicles)/.test(path)) return 'Le service Utilisateurs'
+  if (/^\/(users|vehicles|auth)/.test(path)) return 'Le service Utilisateurs'
   if (path.startsWith('/notifications')) return 'Le service Notifications'
   return 'Le service Parkings'
 }
@@ -106,6 +110,18 @@ export function toApiError(status: number, body: unknown, path: string): ApiErro
       'conflict',
       'Modifiez votre choix, puis réessayez.',
     )
+  if (status === 401 && path === '/auth/login')
+    return new ApiError(sentence(detail), status, 'invalid', 'Vérifiez-les, puis réessayez.')
+  if (status === 401)
+    return new ApiError(
+      'Votre session a expiré.',
+      status,
+      'signedOut',
+      'Connectez-vous à nouveau, puis recommencez.',
+    )
+  if (status === 403)
+    return new ApiError(sentence(detail || 'Action non autorisée'), status, 'forbidden', '')
+  if (status === 429) return new ApiError(sentence(detail || "Trop d'essais"), status, 'other', '')
   if (status === 422)
     return new ApiError(
       'Certaines informations ne sont pas valides.',
@@ -128,7 +144,39 @@ export function toApiError(status: number, body: unknown, path: string): ApiErro
   )
 }
 
-async function request<T>(
+/** Appelé quand la session est terminée et qu'il faut redonner son mot de passe. */
+let onSignedOut = (_method: string) => {}
+export const whenSignedOut = (callback: (method: string) => void) => {
+  onSignedOut = callback
+}
+
+/**
+ * Le jeton de connexion ne dure que 15 minutes : au premier refus, il est renouvelé en silence,
+ * puis la demande est répétée. C'est sans risque : une demande refusée n'a pas été exécutée.
+ */
+async function request<T>(method: string, path: string, body?: unknown, key?: string): Promise<T> {
+  try {
+    return await send<T>(method, path, body, key)
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.kind !== 'signedOut') throw error
+  }
+  try {
+    await renew()
+    return await send<T>(method, path, body, key)
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === 'signedOut') onSignedOut(method)
+    throw error
+  }
+}
+
+/** Plusieurs demandes refusées en même temps attendent le même renouvellement. */
+let renewal: Promise<User> | null = null
+const renew = () =>
+  (renewal ??= send<User>('POST', '/auth/refresh').finally(() => {
+    renewal = null
+  }))
+
+async function send<T>(
   method: string,
   path: string,
   body?: unknown,
@@ -178,10 +226,13 @@ export const newRequestKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 export const api = {
-  users: () => request<User[]>('GET', '/users'),
-  user: (id: number) => request<User>('GET', `/users/${id}`),
-  createUser: (data: Omit<User, 'id'>) => request<User>('POST', '/users', data),
-  updateUser: (id: number, data: Omit<User, 'id'>) => request<User>('PATCH', `/users/${id}`, data),
+  // Les cookies de connexion sont posés par le serveur, et invisibles pour ce code
+  register: (data: UserInput & { password: string }) => send<User>('POST', '/auth/register', data),
+  logIn: (data: { email: string; password: string }) => send<User>('POST', '/auth/login', data),
+  logOut: () => send<void>('POST', '/auth/logout'),
+
+  me: () => request<User>('GET', '/users/me'),
+  updateUser: (id: number, data: UserInput) => request<User>('PATCH', `/users/${id}`, data),
   deleteUser: (id: number) => request<void>('DELETE', `/users/${id}`),
 
   vehicles: (userId: number) => request<Vehicle[]>('GET', `/users/${userId}/vehicles`),
@@ -200,16 +251,15 @@ export const api = {
   setSpotStatus: (id: number, status: SpotStatus) =>
     request<Spot>('PATCH', `/spots/${id}`, { status }),
 
-  reservations: (userId: number) => request<Reservation[]>('GET', `/reservations?user_id=${userId}`),
-  reserve: (parkingId: number, userId: number, vehicleId: number, key: string) =>
+  reservations: () => request<Reservation[]>('GET', '/reservations'),
+  reserve: (parkingId: number, vehicleId: number, key: string) =>
     request<Reservation>(
       'POST',
       `/parkings/${parkingId}/reservations`,
-      { user_id: userId, vehicle_id: vehicleId },
+      { vehicle_id: vehicleId },
       key,
     ),
   cancelReservation: (id: number) => request<void>('DELETE', `/reservations/${id}`),
 
-  notifications: (userId: number) =>
-    request<Notification[]>('GET', `/notifications?user_id=${userId}`),
+  notifications: () => request<Notification[]>('GET', '/notifications'),
 }

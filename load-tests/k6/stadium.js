@@ -35,6 +35,7 @@ export const options = {
 
 export default function () {
   const user = app.nextUser()
+  app.arrive(user)
   app.listParkings()
 
   // Regarde les parkings près du stade, choisit le plus libre, recommence s'il s'est rempli

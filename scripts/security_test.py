@@ -5,8 +5,9 @@
 Des pods temporaires essaient chaque connexion, permise ou interdite. Ils se font passer
 pour le service Parking avec une protection en moins à chaque fois, pour tester chaque
 couche séparément : réseau, chiffrement, identité.
-L'utilisateur et le parking créés par le test sont supprimés à la fin ; leurs notifications restent.
+Les utilisateurs et le parking créés par le test sont supprimés à la fin ; leurs notifications restent.
 """
+import base64
 import json
 import ssl
 import subprocess
@@ -159,11 +160,12 @@ def can(account, verb, resource):
     return kubectl("auth", "can-i", verb, resource, user).stdout.strip() == "yes"
 
 
-def request(method, path, body=None):
+def request(method, path, body=None, cookie=""):
     # Certificat auto-signé : on ne peut pas le vérifier ici
     context = ssl._create_unverified_context()
     data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(URL + path, data, {"Content-Type": "application/json"}, method=method)
+    headers = {"Content-Type": "application/json", "Cookie": cookie}
+    req = urllib.request.Request(URL + path, data, headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=10, context=context) as r:
             raw = r.read()
@@ -173,33 +175,84 @@ def request(method, path, body=None):
         return e.code, None, e.headers
 
 
+def access_cookie(headers):
+    """Le jeton posé par la connexion, comme le renverrait un navigateur."""
+    return next(c.split(";")[0] for c in headers.get_all("Set-Cookie") if c.startswith("access_token="))
+
+
+def register(name):
+    account = {"name": name, "email": f"{name}-{RUN}@example.com", "password": uuid.uuid4().hex}
+    _, user, headers = request("POST", "/api/auth/register", account)
+    return user["id"], access_cookie(headers), headers
+
+
+def admin_cookie():
+    secret = json.loads(kubectl("get", "secret", "admin-account", "-o", "json").stdout)["data"]
+    email, password = (base64.b64decode(secret[k]).decode() for k in ("ADMIN_EMAIL", "ADMIN_PASSWORD"))
+    status, _, headers = request("POST", "/api/auth/login", {"email": email, "password": password})
+    if status != 200:
+        sys.exit(f"Connexion administrateur refusée ({status})")
+    return access_cookie(headers)
+
+
 def test_application():
-    """Un parcours complet : il traverse toutes les connexions permises."""
+    """Un parcours complet, il traverse toutes les connexions permises, puis les droits de chacun."""
+    admin = admin_cookie()
     created = []
     try:
-        _, user, _ = request("POST", "/api/users", {"name": "Test", "email": f"test-{RUN}@example.com"})
-        created.append(f"/api/users/{user['id']}")
+        user, cookie, headers = register("test")
+        created.append((f"/api/users/{user}", cookie))
+        other, other_cookie, _ = register("autre")
+        created.append((f"/api/users/{other}", other_cookie))
         _, car, _ = request(
-            "POST", f"/api/users/{user['id']}/vehicles", {"plate": f"T-{RUN}", "vehicle_type": "car"}
+            "POST", f"/api/users/{user}/vehicles", {"plate": f"T-{RUN}", "vehicle_type": "car"}, cookie
         )
-        _, parking, _ = request("POST", "/api/parkings", {"name": f"Test {RUN}", "address": "Test", "car_spots": 1})
-        created.append(f"/api/parkings/{parking['id']}")
-        status, booking, _ = request(
-            "POST",
-            f"/api/parkings/{parking['id']}/reservations",
-            {"user_id": user["id"], "vehicle_id": car["id"]},
-        )
+        parking = {"name": f"Test {RUN}", "address": "Test", "car_spots": 1}
+        _, parking, _ = request("POST", "/api/parkings", parking, admin)
+        created.append((f"/api/parkings/{parking['id']}", admin))
+        url = f"/api/parkings/{parking['id']}/reservations"
+        status, booking, _ = request("POST", url, {"vehicle_id": car["id"]}, cookie)
         check(status == 201, "réservation créée (gateway, REST, gRPC, bases)")
         found = []
         for _ in range(20):
-            _, found, _ = request("GET", f"/api/notifications?user_id={user['id']}")
+            _, found, _ = request("GET", "/api/notifications", cookie=cookie)
             if found:
                 break
             time.sleep(0.5)
         check(len(found) == 1, "notification reçue (Redis)")
+
+        print("Connexion")
+        safe = all(
+            word in c.lower() for c in headers.get_all("Set-Cookie") for word in ("httponly", "secure", "samesite=strict")
+        )
+        check(safe, "cookies en HTTPS seulement, illisibles en JavaScript, jamais envoyés par un autre site")
+        mine = f"/api/reservations/{booking['id']}"
+        head, _, signature = cookie.split(".")
+        payload = {"iss": "user-service", "sub": str(user), "admin": True, "exp": time.time() + 600}
+        payload = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+        for label, expected, args in (
+            ("réservations sans connexion", 401, ("GET", "/api/reservations")),
+            ("réserver sans connexion", 401, ("POST", url, {"vehicle_id": car["id"]})),
+            ("jeton modifié", 401, ("GET", "/api/reservations", None, f"{head}.{payload}.{signature}")),
+            ("voir la réservation d'un autre", 404, ("GET", mine, None, other_cookie)),
+            ("annuler la réservation d'un autre", 404, ("DELETE", mine, None, other_cookie)),
+            ("notifications d'un autre", 403, ("GET", f"/api/notifications?user_id={user}", None, other_cookie)),
+            ("véhicules d'un autre", 403, ("GET", f"/api/users/{user}/vehicles", None, other_cookie)),
+            ("liste des utilisateurs", 403, ("GET", "/api/users", None, cookie)),
+            ("créer un parking sans être administrateur", 403, ("POST", "/api/parkings", {"name": "X", "address": "X"}, cookie)),
+            ("supprimer un parking sans être administrateur", 403, ("DELETE", f"/api/parkings/{parking['id']}", None, cookie)),
+        ):
+            status, _, _ = request(*args)
+            check(status == expected, f"{label} : refusé ({status})")
     finally:
-        for path in reversed(created):
-            request("DELETE", path)
+        for path, owner in reversed(created):
+            request("DELETE", path, cookie=owner)
+
+
+def test_private_key():
+    items = json.loads(kubectl("get", "deployments,statefulsets", "-o", "json").stdout)["items"]
+    readers = {i["metadata"]["name"] for i in items if '"jwt-private"' in json.dumps(i["spec"])}
+    check(readers == {"user-service"}, f"clé qui signe les jetons : lue seulement par {', '.join(readers)}")
 
 
 def main():
@@ -214,6 +267,7 @@ def main():
 
         print("Application, à travers la gateway HTTPS")
         test_application()
+        test_private_key()
         status, _, headers = request("GET", "/")
         check(status == 200 and "content-security-policy" in headers, "en-têtes de sécurité présents")
 

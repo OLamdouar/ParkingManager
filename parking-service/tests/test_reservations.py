@@ -7,9 +7,10 @@ from src.clients import user_client
 from src.errors import NotFoundError, ServiceError, UpstreamUnavailableError
 from src.main import app
 from src.schemas import ReservationIn
-from src.services.reservations import create_reservation
+from src.services.reservations import create_reservation, list_reservations
+from tests.login import as_user
 
-client = TestClient(app)
+client = TestClient(app, headers=as_user(1, admin=True))
 
 # Faux service Utilisateurs : utilisateur 1 (voiture id 1, moto id 2), utilisateur 2 (voiture id 3)
 VEHICLES = {
@@ -46,7 +47,8 @@ def make_parking(car_spots=2, motorcycle_spots=1):
 def reserve(pid, user_id=1, vehicle_id=1):
     return client.post(
         f"/parkings/{pid}/reservations",
-        json={"user_id": user_id, "vehicle_id": vehicle_id},
+        json={"vehicle_id": vehicle_id},
+        headers=as_user(user_id),
     )
 
 
@@ -116,8 +118,8 @@ def test_list_reservations_filtered_by_user(fake_user_service):
     pid = make_parking()
     reserve(pid, user_id=1, vehicle_id=1)
     reserve(pid, user_id=2, vehicle_id=3)
-    assert len(client.get("/reservations").json()) == 2
-    only_user_2 = client.get("/reservations", params={"user_id": 2}).json()
+    assert len(list_reservations()) == 2
+    only_user_2 = client.get("/reservations", headers=as_user(2)).json()
     assert len(only_user_2) == 1 and only_user_2[0]["plate"] == "ZZ-999-ZZ"
 
 
@@ -125,7 +127,7 @@ def test_delete_parking_removes_its_reservations(fake_user_service):
     pid = make_parking()
     reserve(pid)
     assert client.delete(f"/parkings/{pid}").status_code == 204
-    assert client.get("/reservations").json() == []
+    assert list_reservations() == []
 
 
 def test_concurrent_reservations_never_share_a_spot(monkeypatch):
@@ -211,7 +213,7 @@ def test_concurrent_cancellations_and_deletion_do_not_deadlock(monkeypatch):
     with ThreadPoolExecutor(max_workers=16) as pool:
         codes = {r.status_code for r in pool.map(lambda action: action(), actions)}
     assert codes <= {200, 201, 204, 404, 409}
-    assert client.get("/reservations").json() == []
+    assert list_reservations() == []
 
 
 # --- Demande répétée avec la même clé
@@ -220,8 +222,8 @@ def test_concurrent_cancellations_and_deletion_do_not_deadlock(monkeypatch):
 def reserve_with_key(pid, key, user_id=1, vehicle_id=1):
     return client.post(
         f"/parkings/{pid}/reservations",
-        json={"user_id": user_id, "vehicle_id": vehicle_id},
-        headers={"Idempotency-Key": key},
+        json={"vehicle_id": vehicle_id},
+        headers={**as_user(user_id), "Idempotency-Key": key},
     )
 
 
@@ -231,7 +233,7 @@ def test_same_key_returns_the_first_reservation(fake_user_service, saved_events)
     again = reserve_with_key(pid, "cle-numero-1")
     assert (first.status_code, again.status_code) == (201, 201)
     assert again.json() == first.json()
-    assert len(client.get("/reservations").json()) == 1
+    assert len(list_reservations()) == 1
     assert len(saved_events()) == 1
     # Une nouvelle demande, avec une autre clé, est bien refusée
     assert reserve_with_key(pid, "cle-numero-2").status_code == 409

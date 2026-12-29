@@ -10,8 +10,9 @@ from src import config
 from src.clients import user_client
 from src.generated import user_pb2, user_pb2_grpc
 from src.main import app
+from tests.login import as_user
 
-client = TestClient(app)
+client = TestClient(app, headers=as_user(1, admin=True))
 
 
 class FakeUserService(user_pb2_grpc.UserServiceServicer):
@@ -64,7 +65,7 @@ def reserve(user_id):
         "/parkings", json={"name": "Centre", "address": "1 rue A", "motorcycle_spots": 1}
     ).json()["id"]
     return client.post(
-        f"/parkings/{pid}/reservations", json={"user_id": user_id, "vehicle_id": 1}
+        f"/parkings/{pid}/reservations", json={"vehicle_id": 1}, headers=as_user(user_id)
     )
 
 

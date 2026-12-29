@@ -1,7 +1,7 @@
 # ParkingManager: architecture and API
 
-ParkingManager lets a user register vehicles (cars or motorcycles), find a parking, reserve a spot,
-cancel the reservation, and read a notification about each of those two events.
+ParkingManager lets a user create an account, register vehicles (cars or motorcycles), find a parking, reserve a
+spot, cancel the reservation, and read a notification about each of those two events.
 
 1. [The services](#1-the-services)
 2. [How the services talk to each other](#2-how-the-services-talk-to-each-other)
@@ -17,11 +17,12 @@ cancel the reservation, and read a notification about each of those two events.
 ## 1. The services
 
 There are **3 microservices** (Python 3.12, FastAPI). Each has its own PostgreSQL database. The other
-containers support them, which makes 10 containers in Docker Compose.
+containers support them, which makes 10 containers in Docker Compose. An eleventh, `jwt-keys`, creates the login
+keys at the first start and stops.
 
 | Microservice | Responsible for | Port | Database |
 |---|---|---|---|
-| `user-service` | Users and their vehicles | 8001 (REST), 50051 (gRPC) | `user-db` |
+| `user-service` | Accounts, login, and vehicles | 8001 (REST), 50051 (gRPC) | `user-db` |
 | `parking-service` | Parkings, spots, reservations | 8000 | `parking-db` |
 | `notification-service` | Notifications about reservations | 8002 | `notification-db` |
 
@@ -37,7 +38,7 @@ containers support them, which makes 10 containers in Docker Compose.
 flowchart LR
     B[Browser] -->|"HTTP :8080"| G[gateway]
     G -->|"/"| F[frontend]
-    G -->|"/api/users, /api/vehicles"| U[user-service]
+    G -->|"/api/auth, /api/users, /api/vehicles"| U[user-service]
     G -->|"/api/parkings, /api/spots, /api/reservations"| P[parking-service]
     G -->|"/api/notifications"| N[notification-service]
     P -->|"gRPC ListVehicles"| U
@@ -69,6 +70,19 @@ database again. It covers the list of parkings, their details, their free spots 
 - **Reservations never use it.** They always check the database, inside a transaction.
 - **It is optional.** If it stops, everything is read from the database. If a change happens while it is
   unreachable from one pod only, another pod can show the previous value for up to 5 seconds.
+
+### The installable app (PWA)
+
+The interface can be added to the home screen of a phone or computer and then opens like an application. A
+small script in the browser, the service worker ([`sw.js`](../frontend/src/sw.js)), keeps the files of the
+interface, so it opens even without a network. It never keeps an answer of the API.
+
+The last known reservations and parkings are kept separately in the browser: in an underground car park without
+a network, you can still find your spot number, with a banner saying that the data may be outdated. They are
+erased when you log out.
+
+Browsers only allow this over HTTPS with a certificate they trust, or on `localhost`. The README explains how to
+prepare a phone.
 
 ## 2. How the services talk to each other
 
@@ -161,6 +175,7 @@ saved, and `parking-service` finds nothing left to cancel.
 
 | Operation | Services involved | gRPC | Redis event |
 |---|---|---|---|
+| Sign up, log in, log out | user | No | None |
 | **Reserve a spot** | parking, user, notification | Yes | `reservation.created` |
 | **Cancel a reservation** | parking, notification | No | `reservation.cancelled` |
 | **Delete a user or vehicle** | user, parking, notification | No | `user.deleted` or `vehicle.deleted`, then one `reservation.cancelled` per reservation |
@@ -172,7 +187,7 @@ saved, and `parking-service` finds nothing left to cancel.
 
 ### Reserve a spot
 
-`POST /api/parkings/{parking_id}/reservations` with `{"user_id": 1, "vehicle_id": 1}`
+`POST /api/parkings/{parking_id}/reservations` with `{"vehicle_id": 1}`
 
 ```mermaid
 sequenceDiagram
@@ -182,7 +197,8 @@ sequenceDiagram
     participant D as parking-db
     participant R as redis
     participant N as notification-service
-    B->>P: POST /parkings/1/reservations
+    B->>P: POST /parkings/1/reservations + login token
+    P->>P: Is the token valid? Who is it?
     P->>D: Does the parking exist?
     P->>U: gRPC ListVehicles(user_id)
     U-->>P: The user's vehicles
@@ -194,7 +210,8 @@ sequenceDiagram
     N->>R: Confirm the event
 ```
 
-1. `parking-service` checks that the parking exists (otherwise 404).
+1. `parking-service` checks the login token (otherwise 401) and reads the user's id from it, then checks that the
+   parking exists (otherwise 404).
 2. It gets the user's vehicles over gRPC. If `vehicle_id` is not among them, it returns 404.
 3. In one database transaction, it checks that the vehicle has no reservation yet, takes the free spot
    with the lowest number for that vehicle type, marks it `reserved`, and saves the reservation and its
@@ -262,7 +279,7 @@ way to create a notification is to publish an event on Redis.
 4. **Storage.** It saves one row in `notifications`, including the complete original event in `data`. If the
    `event_id` is already there, nothing is saved.
 5. **Confirmation.** The listener confirms the event and removes it from the stream.
-6. **Display.** The frontend calls `GET /api/notifications?user_id=1` every 5 seconds. The service
+6. **Display.** The frontend calls `GET /api/notifications` every 5 seconds. The service
    never contacts the browser, so a new notification can take about 5 seconds to appear.
 
 If `notification-db` is down at step 4, the event is not confirmed and the listener tries again every 2
@@ -286,11 +303,11 @@ them between the pods.
 
 ### Try it by hand
 
-With Docker Compose running, publish an event yourself, without making a reservation. In Bash:
+With Docker Compose running, publish an event yourself, without making a reservation. It appears in the logs, and
+in the notifications of user 1. In Bash:
 
 ```bash
 docker compose exec redis redis-cli XADD reservation-events '*' payload '{"event":"reservation.created","reservation_id":1,"parking_name":"Centre","spot_number":1,"vehicle_type":"car","plate":"AB-123-CD","user_id":1}'
-curl http://localhost:8002/notifications
 docker compose logs notification-service
 ```
 
@@ -306,21 +323,27 @@ Directly on a service, there is no prefix: `http://localhost:8000/parkings`.
 - Errors have the form `{"detail": "..."}`. Any route can return 422 (invalid data) or 503 (the
   service's database is down), so the tables list only the other errors.
 - `limit` (1 to 1000) and `offset` paginate a list. Without `limit`, the whole list is returned.
-- There is no authentication.
+- **Who can call a route** is in the "Access" column. Without a valid login: 401. Logged in, but not allowed: 403.
+  Someone else's reservation, vehicle or notification gives 404, so that its existence is not revealed. An
+  administrator can do everything a user can, on everyone's data. See [Login](#login).
 
 ### user-service (port 8001)
 
-| Method | Route | Description | Success | Errors |
-|---|---|---|---|---|
-| POST | `/users` | Create a user: `name`, `email` | 201 | 409 email already used |
-| GET | `/users` | List users (`limit`, `offset`) | 200 | |
-| GET | `/users/{user_id}` | Get a user | 200 | 404 |
-| PATCH | `/users/{user_id}` | Change `name` and/or `email` | 200 | 404, 409 email already used |
-| DELETE | `/users/{user_id}` | **Delete a user** and their vehicles, and cancel their reservations | 204 | 404 |
-| POST | `/users/{user_id}/vehicles` | Add a vehicle: `plate`, `vehicle_type` | 201 | 404, 409 plate already registered |
-| GET | `/users/{user_id}/vehicles` | List a user's vehicles | 200 | 404 |
-| GET | `/vehicles/{vehicle_id}` | Get a vehicle | 200 | 404 |
-| DELETE | `/vehicles/{vehicle_id}` | **Delete a vehicle** and cancel its reservation | 204 | 404 |
+| Method | Route | Description | Access | Success | Errors |
+|---|---|---|---|---|---|
+| POST | `/auth/register` | Create an account (`name`, `email`, `password`) and log in | Everyone | 201 | 409 email already used |
+| POST | `/auth/login` | Log in: `email`, `password` | Everyone | 200 | 401 wrong email or password, 429 too many attempts |
+| POST | `/auth/refresh` | Get a new token without the password | Device logged in | 200 | 401 session expired |
+| POST | `/auth/logout` | Log out of this device | Everyone | 204 | |
+| GET | `/users` | List users (`limit`, `offset`) | Admin | 200 | |
+| GET | `/users/me` | Get my account | Logged in | 200 | 404 |
+| GET | `/users/{user_id}` | Get a user | Owner | 200 | 404 |
+| PATCH | `/users/{user_id}` | Change `name` and/or `email` | Owner | 200 | 404, 409 email already used |
+| DELETE | `/users/{user_id}` | **Delete a user** and their vehicles, and cancel their reservations | Owner | 204 | 404, 409 administrator account |
+| POST | `/users/{user_id}/vehicles` | Add a vehicle: `plate`, `vehicle_type` | Owner | 201 | 404, 409 plate already registered |
+| GET | `/users/{user_id}/vehicles` | List a user's vehicles | Owner | 200 | 404 |
+| GET | `/vehicles/{vehicle_id}` | Get a vehicle | Owner | 200 | 404 |
+| DELETE | `/vehicles/{vehicle_id}` | **Delete a vehicle** and cancel its reservation | Owner | 204 | 404 |
 
 `vehicle_type` is `car` or `motorcycle`. Emails are stored in lower case and plates in upper case.
 
@@ -328,44 +351,45 @@ It also exposes the gRPC method `ListVehicles` on port 50051, for other services
 
 ### parking-service (port 8000)
 
-| Method | Route | Description | Success | Errors |
-|---|---|---|---|---|
-| POST | `/parkings` | Create a parking and its spots: `name`, `address`, `car_spots`, `motorcycle_spots` | 201 | |
-| GET | `/parkings` | List parkings (`limit`, `offset`) | 200 | |
-| GET | `/parkings/{parking_id}` | Get a parking | 200 | 404 |
-| PATCH | `/parkings/{parking_id}` | Change `name` and/or `address` | 200 | 404 |
-| DELETE | `/parkings/{parking_id}` | **Delete a parking**, its spots and its reservations | 204 | 404 |
-| GET | `/parkings/{parking_id}/availability` | Total and free spots per vehicle type | 200 | 404 |
-| GET | `/parkings/{parking_id}/spots` | List spots (`vehicle_type`, `status`, `limit`, `offset`) | 200 | 404 |
-| GET | `/spots/{spot_id}` | Get a spot | 200 | 404 |
-| PATCH | `/spots/{spot_id}` | Change `status`: `free`, `occupied` or `reserved` | 200 | 404, 409 freeing a spot that has a reservation |
-| POST | `/parkings/{parking_id}/reservations` | **Reserve a spot**: `user_id`, `vehicle_id`, optional `Idempotency-Key` header | 201 | 404, 409, 502, 503 |
-| GET | `/parkings/{parking_id}/reservations` | List a parking's reservations (`limit`, `offset`) | 200 | 404 |
-| GET | `/reservations` | List reservations (`user_id`, `limit`, `offset`) | 200 | |
-| GET | `/reservations/{reservation_id}` | Get a reservation | 200 | 404 |
-| DELETE | `/reservations/{reservation_id}` | **Cancel a reservation** | 204 | 404 |
+| Method | Route | Description | Access | Success | Errors |
+|---|---|---|---|---|---|
+| POST | `/parkings` | Create a parking and its spots: `name`, `address`, `car_spots`, `motorcycle_spots` | Admin | 201 | |
+| GET | `/parkings` | List parkings (`limit`, `offset`) | Everyone | 200 | |
+| GET | `/parkings/{parking_id}` | Get a parking | Everyone | 200 | 404 |
+| PATCH | `/parkings/{parking_id}` | Change `name` and/or `address` | Admin | 200 | 404 |
+| DELETE | `/parkings/{parking_id}` | **Delete a parking**, its spots and its reservations | Admin | 204 | 404 |
+| GET | `/parkings/{parking_id}/availability` | Total and free spots per vehicle type | Everyone | 200 | 404 |
+| GET | `/parkings/{parking_id}/spots` | List spots (`vehicle_type`, `status`, `limit`, `offset`) | Everyone | 200 | 404 |
+| GET | `/spots/{spot_id}` | Get a spot | Everyone | 200 | 404 |
+| PATCH | `/spots/{spot_id}` | Change `status`: `free`, `occupied` or `reserved` | Admin | 200 | 404, 409 freeing a spot that has a reservation |
+| POST | `/parkings/{parking_id}/reservations` | **Reserve a spot** for myself: `vehicle_id`, optional `Idempotency-Key` header | Logged in | 201 | 404, 409, 502, 503 |
+| GET | `/parkings/{parking_id}/reservations` | List a parking's reservations (`limit`, `offset`) | Admin | 200 | 404 |
+| GET | `/reservations` | List my reservations (`limit`, `offset`; `user_id` for an administrator) | Logged in | 200 | |
+| GET | `/reservations/{reservation_id}` | Get a reservation | Owner | 200 | 404 |
+| DELETE | `/reservations/{reservation_id}` | **Cancel a reservation** | Owner | 204 | 404 |
 
 The routes in bold publish events. The number of spots cannot be changed after
 a parking is created.
 
 ### notification-service (port 8002)
 
-| Method | Route | Description | Success | Errors |
-|---|---|---|---|---|
-| GET | `/notifications` | List notifications, oldest first (`user_id`, `event`, `limit`, `offset`) | 200 | |
-| GET | `/notifications/{notification_id}` | Get a notification | 200 | 404 |
+| Method | Route | Description | Access | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/notifications` | List my notifications, oldest first (`event`, `limit`, `offset`; `user_id` for an administrator) | Logged in | 200 | |
+| GET | `/notifications/{notification_id}` | Get a notification | Owner | 200 | 404 |
 
 ## 6. Database schemas
 
 Each service creates its missing tables at startup from its `src/models.py`. The SQL below is the
-equivalent of those models. A new column in an existing table must be added by hand: see `UPGRADES` in
-`notification-service/src/db.py`.
+equivalent of those models. A new column in an existing table must be added by hand: see `UPGRADES` in the
+`src/db.py` of `user-service` and `notification-service`.
 
 The diagram leaves out two technical tables: `outbox` and `reservation_requests`.
 
 ```mermaid
 erDiagram
     users ||--o{ vehicles : "owns"
+    users ||--o{ sessions : "is logged in on"
     parkings ||--o{ spots : "contains"
     parkings ||--o{ reservations : "has"
     spots ||--o| reservations : "is held by"
@@ -373,6 +397,14 @@ erDiagram
         int id PK
         varchar name
         varchar email UK
+        varchar password_hash
+        boolean is_admin
+    }
+    sessions {
+        int id PK
+        int user_id FK
+        varchar token_hash UK
+        timestamptz expires_at
     }
     vehicles {
         int id PK
@@ -422,10 +454,20 @@ inside one database.
 
 ```sql
 CREATE TABLE users (
-    id    SERIAL PRIMARY KEY,
-    name  VARCHAR(100) NOT NULL,
-    email VARCHAR(200) NOT NULL UNIQUE
+    id            SERIAL PRIMARY KEY,
+    name          VARCHAR(100) NOT NULL,
+    email         VARCHAR(200) NOT NULL UNIQUE,
+    password_hash VARCHAR(200),           -- Argon2id; empty for the profiles made before version 3
+    is_admin      BOOLEAN NOT NULL DEFAULT false
 );
+
+CREATE TABLE sessions (                   -- one row per device logged in
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE, -- SHA-256 of the session token
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX ix_sessions_user_id ON sessions (user_id);
 
 CREATE TABLE vehicles (
     id           SERIAL PRIMARY KEY,
@@ -512,12 +554,12 @@ CREATE INDEX ix_notifications_user_id ON notifications (user_id);
 
 | Stopped | Effect |
 |---|---|
-| `user-service` | New reservations fail with 503. Cancelling, parkings and notifications still work. |
+| `user-service` | Nobody can log in, and new reservations fail with 503. People already logged in stay so until their token expires, 15 minutes at most: they can cancel, and see parkings and notifications. |
 | `notification-service` | Everything else works. The notifications are created when it comes back. |
-| `redis` | Everything works. The notifications and the cancellations caused by a deletion wait for its return. |
+| `redis` | Everything works, except the limit on wrong passwords. The notifications and the cancellations caused by a deletion wait for its return. |
 | `redis-cache` | Everything works. Reads are answered by the database. |
 | `parking-service` | Parkings and reservations are unavailable. Users, vehicles and past notifications still work. |
-| `user-db` | Users and vehicles return 503, and so do new reservations. |
+| `user-db` | Accounts, login and vehicles return 503, and so do new reservations. |
 | `parking-db` | Parkings, spots and reservations return 503. The cache can still answer some reads for 5 seconds. |
 | `notification-db` | Notifications return 503. New ones are created when it comes back. |
 
@@ -547,10 +589,53 @@ In the interface:
   request may have worked.
 - A banner shows that a new attempt is in progress, or that the data on screen could not be refreshed.
 - Several toasts can be visible at once.
+- **An expired login token is renewed in the background**, then the request is sent again. This is safe for every
+  request, since a refused one was not executed. If the session itself has ended, the message says that the request
+  was not sent, and after logging in you come back to the same page. If the renewal fails because of an outage,
+  you stay logged in.
 
 ## 9. Security
 
-This section is about Kubernetes. Docker Compose is a development setup, with HTTP and simple passwords.
+### Login
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant U as user-service
+    participant P as parking-service
+    B->>U: Email and password
+    U->>U: Compare with the hash in user-db
+    U-->>B: Two cookies: access token (15 min), session (30 days)
+    B->>P: Request + access token
+    P->>P: Check the signature with the public key
+    P-->>B: Answer
+    Note over B,U: When the access token expires
+    B->>U: Session cookie
+    U-->>B: New access token
+```
+
+- **Passwords are hashed, not encrypted.** Encryption can be undone with the key. A hash cannot be undone at all:
+  at login, the password typed is hashed again and compared. The algorithm, Argon2id, is slow and uses 19 MiB of
+  memory on purpose, so that trying millions of passwords is expensive.
+- **The access token is a JWT** with the user's id, the administrator right and an expiry date, signed by
+  `user-service` with a private key (Ed25519). The other services only have the public key: they can check a token
+  without calling `user-service`, but cannot create one.
+- **The session token** only gets new access tokens. It is a random value, and `user-db` only stores its hash.
+  Logging out deletes it.
+- **Both are in cookies** that JavaScript cannot read (`HttpOnly`), that only travel over HTTPS (`Secure`), and that
+  other websites cannot send (`SameSite=Strict`). It works the same way on a computer, on a phone and in the
+  installed app.
+- **The user's id always comes from the token**, never from the request. A reservation therefore cannot be made in
+  someone else's name. It has no foreign key to the user, who is in another database: the gRPC call checks that
+  the user and the vehicle exist, and the `user.deleted` event cleans up afterwards.
+- **After 10 wrong passwords**, an account refuses any login for 15 minutes. The answer is the same whether the email
+  exists or not.
+- **The administrator account** is created at the first start from a Kubernetes secret. Registering never gives this
+  right.
+
+The rest of this section is about Kubernetes. Docker Compose is a development setup, with HTTP and simple passwords.
+
+### Connections
 
 ```mermaid
 flowchart LR
@@ -582,8 +667,9 @@ So taking over one service does not open the databases of the others.
   the identities and renew the certificates. It uses about 470 MiB of memory in total on this cluster.
 - **Docker Desktop ignores network policies.** `k8s/addons/network-policies.yaml` installs the Kubernetes
   project's `kube-network-policies`, which applies them.
-- **Secrets**: `scripts/setup_cluster.py` creates a random password for each database and for Redis directly
-  in the cluster. None is in Git.
+- **Secrets**: `scripts/setup_cluster.py` creates a random password for each database, for Redis and for the
+  administrator, and the login keys, directly in the cluster. None is in Git. Only `user-service` receives the
+  private key.
 - **RBAC**: each component has its own service account, without any right on Kubernetes. Two roles exist for
   people and tools: `viewer` reads the state and the logs, `deployer` updates the four deployments. Neither
   can read the secrets.
@@ -592,7 +678,8 @@ So taking over one service does not open the databases of the others.
 
 [`scripts/security_test.py`](../scripts/security_test.py) checks all this on the running cluster. Temporary pods
 try every connection, with one protection missing at a time: a stranger, a pod with the right label but no
-encryption, and one with encryption but the wrong identity.
+encryption, and one with encryption but the wrong identity. It also tries to act without a login, with a modified
+token, and on someone else's data.
 
 ## 10. Known limits
 
@@ -600,8 +687,14 @@ encryption, and one with encryption but the wrong identity.
   gRPC check and the end of the reservation, a few milliseconds, the event can be processed too early.
 - **An event is announced after a short delay.** Just after deleting a vehicle, its reservation can still be
   visible for a moment.
-- **There is no login.** Anyone can read or cancel any reservation. Choosing a profile in the frontend is
-  not a secure login.
+- **A forgotten password cannot be reset, nor changed**, because the application sends no email and does not check
+  addresses.
+- **Logging out does not cancel the current access token.** A copy of it would work until it expires, 15 minutes at
+  most. The same goes for a removed administrator right. This is the price of not asking `user-service` each time.
+- **Someone can block another person's login** for 15 minutes by typing 10 wrong passwords. People already logged in
+  are not affected.
+- **Profiles made before version 3 have no password**, so nobody can log in to them. Create a new account with
+  another email.
 - **The HTTPS certificate is self-signed**, so browsers show a warning. A public domain would get a real one.
 - **Secrets are not encrypted inside the cluster's own storage.** RBAC prevents reading them, but an
   administrator of the machine can.

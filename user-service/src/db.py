@@ -35,8 +35,15 @@ class Base(DeclarativeBase):
     pass
 
 
+# Colonnes ajoutées après la première version : create_all ne modifie pas une table existante
+UPGRADES = (
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(200)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false",
+)
+
+
 def create_tables() -> None:
-    """Crée les tables manquantes. Ne modifie pas une table qui existe déjà."""
+    """Crée les tables manquantes et ajoute les nouvelles colonnes, sans perdre de données."""
     from src import models  # noqa: F401  (déclare les tables)
 
     with engine.begin() as connection:
@@ -44,6 +51,8 @@ def create_tables() -> None:
         # Le verrou est libéré à la fin de la transaction.
         connection.execute(text("SELECT pg_advisory_xact_lock(1)"))
         Base.metadata.create_all(connection)
+        for statement in UPGRADES:
+            connection.execute(text(statement))
 
 
 def ping() -> None:

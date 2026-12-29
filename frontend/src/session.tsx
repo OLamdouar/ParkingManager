@@ -1,47 +1,65 @@
 /**
- * Profil actif, mémorisé dans le navigateur.
+ * Personne connectée.
  *
- * L'API n'a pas d'authentification : choisir un profil n'est pas une connexion
- * sécurisée, seulement une façon de dire qui utilise l'application.
+ * La connexion elle-même est dans des cookies que JavaScript ne peut pas lire. Ici, on garde
+ * seulement qui est connecté, pour afficher l'application tout de suite, même hors connexion.
  */
-import { useQuery } from '@tanstack/react-query'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, ApiError, type User } from './api'
-
-const KEY = 'parking.userId'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { api, ApiError, whenSignedOut, type User } from './api'
+import { useToast } from './components/Toast'
+import { forget, recall, remember } from './storage'
 
 interface Session {
+  user: User | null
   userId: number | null
-  user: User | undefined
-  /** Échec du chargement du profil. */
-  error: Error | null
-  reload: () => void
-  selectUser: (id: number | null) => void
+  isAdmin: boolean
+  signIn: (user: User) => void
+  signOut: () => void
 }
 const SessionContext = createContext<Session | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [userId, setUserId] = useState<number | null>(() => Number(localStorage.getItem(KEY)) || null)
-  const { data: user, error, refetch } = useQuery({
-    queryKey: ['user', userId],
-    queryFn: () => api.user(userId!),
-    enabled: userId !== null,
-  })
+  const queryClient = useQueryClient()
+  const toast = useToast()
+  const [known, setKnown] = useState<User | null>(() => recall<User>('user'))
+  const { data, error } = useQuery({ queryKey: ['me'], queryFn: api.me, enabled: known !== null })
+  const user = known && (data ?? known)
 
-  function selectUser(id: number | null) {
-    if (id === null) localStorage.removeItem(KEY)
-    else localStorage.setItem(KEY, String(id))
-    setUserId(id)
-  }
+  const signIn = useCallback(
+    (next: User) => {
+      queryClient.clear()
+      remember('user', next)
+      setKnown(next)
+    },
+    [queryClient],
+  )
+  const signOut = useCallback(() => {
+    forget() // rien de personnel ne reste sur l'appareil
+    setKnown(null)
+    queryClient.clear()
+  }, [queryClient])
 
-  // Le profil mémorisé a été supprimé
+  useEffect(() => {
+    if (data) remember('user', data)
+  }, [data])
+  // Compte supprimé depuis un autre appareil
   const missing = error instanceof ApiError && error.status === 404
   useEffect(() => {
-    if (missing) selectUser(null)
-  }, [missing])
+    if (missing) signOut()
+  }, [missing, signOut])
+  useEffect(() => {
+    whenSignedOut((method) => {
+      signOut()
+      if (method !== 'GET') return // useAction annonce déjà que la demande n'est pas partie
+      toast({ kind: 'error', title: 'Session expirée', text: 'Connectez-vous à nouveau pour continuer.' })
+    })
+  }, [signOut, toast])
 
   return (
-    <SessionContext value={{ userId, user: userId ? user : undefined, error, reload: refetch, selectUser }}>
+    <SessionContext
+      value={{ user, userId: user?.id ?? null, isAdmin: user?.is_admin ?? false, signIn, signOut }}
+    >
       {children}
     </SessionContext>
   )

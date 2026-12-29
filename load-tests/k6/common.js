@@ -1,6 +1,7 @@
 // Actions d'un utilisateur, communes aux deux scénarios : les mêmes requêtes que l'interface.
 import http from 'k6/http'
 import exec from 'k6/execution'
+import { SharedArray } from 'k6/data'
 import { Counter, Rate } from 'k6/metrics'
 
 const BASE = __ENV.BASE_URL
@@ -9,6 +10,9 @@ export const SMOKE = __ENV.SMOKE === '1'
 export const USERS = Number(__ENV.USERS)
 export const STADIUM_PARKINGS = Number(__ENV.STADIUM_PARKINGS)
 export const PARKINGS = Number(__ENV.PARKINGS)
+
+// Jetons préparés par run.py : tokens[0] est celui de l'utilisateur 1
+const tokens = new SharedArray('tokens', () => JSON.parse(open('/tokens/tokens.json')))
 
 const made = new Counter('reservations_made')
 const refused = new Counter('reservations_refused')
@@ -25,10 +29,13 @@ export const options = {
   hosts: __ENV.GATEWAY_IP ? { 'parking-load.test': __ENV.GATEWAY_IP } : {},
 }
 
+let token = '' // de la personne simulée en ce moment
+
 function call(method, path, name, body, headers) {
   const response = http.request(method, `${BASE}/api${path}`, body ? JSON.stringify(body) : null, {
     headers: { 'Content-Type': 'application/json', ...headers },
     tags: { name },
+    cookies: token ? { access_token: { value: token, replace: true } } : {},
     timeout: '10s',
   })
   errors.add(![200, 201, 204, 409].includes(response.status))
@@ -42,6 +49,18 @@ const read = (path, name) => {
 
 // Un utilisateur différent à chaque passage : chacun a un véhicule, qui a le même numéro que lui
 export const nextUser = () => (exec.scenario.iterationInTest % USERS) + 1
+
+/** Une personne ouvre l'application : 9 sur 10 sont déjà connectées, les autres donnent leur mot de passe. */
+export function arrive(user) {
+  token = ''
+  if (exec.scenario.iterationInTest % 10 > 0) {
+    token = tokens[user - 1]
+    return
+  }
+  const account = { email: `user${user}@load.test`, password: __ENV.PASSWORD }
+  const response = call('POST', '/auth/login', 'POST login', account)
+  if (response.status === 200) token = response.cookies.access_token[0].value
+}
 
 export const listParkings = () => read('/parkings', 'GET parkings')
 export const listSpots = (id) => read(`/parkings/${id}/spots`, 'GET spots')
@@ -57,7 +76,7 @@ export function reserve(user, parking) {
     'POST',
     `/parkings/${parking}/reservations`,
     'POST reservation',
-    { user_id: user, vehicle_id: user },
+    { vehicle_id: user },
     // Une clé par demande, comme l'interface
     { 'Idempotency-Key': `${RUN}-${exec.scenario.iterationInTest}-${parking}-${exec.vu.iterationInInstance}-${Date.now()}` },
   )

@@ -71,6 +71,12 @@ class SpotStatusUpdate(BaseModel):
 ExternalId = Annotated[int, Field(ge=1, le=2**31 - 1)]
 
 
+class ReservationRequest(BaseModel):
+    """Le véhicule à garer. La personne est celle qui est connectée."""
+
+    vehicle_id: ExternalId
+
+
 class ReservationIn(BaseModel):
     user_id: ExternalId
     vehicle_id: ExternalId

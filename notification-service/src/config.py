@@ -13,3 +13,6 @@ CLAIM_IDLE_MS = int(os.getenv("CLAIM_IDLE_MS", "30000"))  # délai avant de repr
 DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql+psycopg://notification_service:dev@127.0.0.1:5435/notifications"
 )
+
+# Clé publique qui vérifie les jetons de connexion (voir auth.py)
+JWT_PUBLIC_KEY_FILE = os.getenv("JWT_PUBLIC_KEY_FILE", "/etc/jwt/public/public.pem")
