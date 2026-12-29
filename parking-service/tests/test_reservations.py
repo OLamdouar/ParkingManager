@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.clients import user_client
-from src.errors import NotFoundError, ServiceError
+from src.errors import NotFoundError, ServiceError, UpstreamUnavailableError
 from src.main import app
 from src.schemas import ReservationIn
 from src.services.reservations import create_reservation
@@ -212,3 +212,64 @@ def test_concurrent_cancellations_and_deletion_do_not_deadlock(monkeypatch):
         codes = {r.status_code for r in pool.map(lambda action: action(), actions)}
     assert codes <= {200, 201, 204, 404, 409}
     assert client.get("/reservations").json() == []
+
+
+# --- Demande répétée avec la même clé
+
+
+def reserve_with_key(pid, key, user_id=1, vehicle_id=1):
+    return client.post(
+        f"/parkings/{pid}/reservations",
+        json={"user_id": user_id, "vehicle_id": vehicle_id},
+        headers={"Idempotency-Key": key},
+    )
+
+
+def test_same_key_returns_the_first_reservation(fake_user_service, saved_events):
+    pid = make_parking()
+    first = reserve_with_key(pid, "cle-numero-1")
+    again = reserve_with_key(pid, "cle-numero-1")
+    assert (first.status_code, again.status_code) == (201, 201)
+    assert again.json() == first.json()
+    assert len(client.get("/reservations").json()) == 1
+    assert len(saved_events()) == 1
+    # Une nouvelle demande, avec une autre clé, est bien refusée
+    assert reserve_with_key(pid, "cle-numero-2").status_code == 409
+
+
+def test_same_key_works_while_user_service_is_down(fake_user_service, monkeypatch):
+    pid = make_parking()
+    first = reserve_with_key(pid, "cle-numero-1").json()
+
+    def down(user_id):
+        raise UpstreamUnavailableError("Service Utilisateurs indisponible")
+
+    monkeypatch.setattr(user_client, "fetch_user_vehicles", down)
+    assert reserve_with_key(pid, "cle-numero-1").json() == first
+    assert reserve_with_key(pid, "cle-numero-2").status_code == 503
+
+
+def test_key_cannot_be_reused_for_another_request(fake_user_service):
+    pid = make_parking()
+    reserve_with_key(pid, "cle-numero-1")
+    r = reserve_with_key(pid, "cle-numero-1", user_id=2, vehicle_id=3)
+    assert r.status_code == 409
+    assert reserve_with_key(pid, "court").status_code == 422
+
+
+def test_failed_request_can_be_retried_with_the_same_key(fake_user_service):
+    pid = make_parking(car_spots=1, motorcycle_spots=0)
+    blocking = reserve(pid, user_id=2, vehicle_id=3).json()["id"]
+    assert reserve_with_key(pid, "cle-numero-1").status_code == 409
+    client.delete(f"/reservations/{blocking}")
+    assert reserve_with_key(pid, "cle-numero-1").status_code == 201
+
+
+def test_simultaneous_requests_with_the_same_key(fake_user_service):
+    pid = make_parking(car_spots=10, motorcycle_spots=0)
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        replies = list(pool.map(lambda _: reserve_with_key(pid, "cle-numero-1"), range(10)))
+    assert {r.status_code for r in replies} == {201}
+    assert len({r.json()["id"] for r in replies}) == 1
+    avail = client.get(f"/parkings/{pid}/availability").json()["availability"]
+    assert avail["car"]["free"] == 9

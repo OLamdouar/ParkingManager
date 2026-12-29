@@ -6,6 +6,7 @@ from src.db import Session
 from src.errors import ConflictError, NotFoundError
 from src.models import UserRow, VehicleRow
 from src.schemas import Vehicle, VehicleIn
+from src.services import outbox
 from src.services.users import get_user
 
 
@@ -40,6 +41,8 @@ def get_vehicle(vehicle_id: int) -> Vehicle:
 
 
 def delete_vehicle(vehicle_id: int) -> None:
+    """L'événement prévient le service Parkings, qui annule la réservation du véhicule."""
     with Session.begin() as db:
         if db.execute(delete(VehicleRow).where(VehicleRow.id == vehicle_id)).rowcount == 0:
             raise NotFoundError("Véhicule introuvable")
+        outbox.add_event(db, "vehicle.deleted", {"vehicle_id": vehicle_id})

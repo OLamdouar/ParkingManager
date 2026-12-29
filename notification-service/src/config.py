@@ -3,9 +3,11 @@ import os
 
 # Dans Docker Compose et Kubernetes : redis://redis:6379/0
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+EVENT_SOURCE_STREAM = "reservation-events"  # publié par parking-service
+CONSUMER_GROUP = "notification-service"
 RECONNECT_DELAY = float(os.getenv("RECONNECT_DELAY", "2"))
-
-EVENT_PATTERN = "reservation.*"  # tous les événements de réservation
+BLOCK_MS = 1000  # attente maximale d'un nouvel événement
+CLAIM_IDLE_MS = int(os.getenv("CLAIM_IDLE_MS", "30000"))  # délai avant de reprendre l'événement d'un pod arrêté
 
 # Base PostgreSQL de ce service. Dans Docker Compose et Kubernetes : notification-db:5432
 DATABASE_URL = os.getenv(

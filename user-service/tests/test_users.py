@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from src.main import app
+from src.routes import health
 
 client = TestClient(app)
 
@@ -113,3 +115,14 @@ def test_list_users_pagination():
 
 def test_id_too_large_for_the_database_returns_422():
     assert client.get("/users/99999999999999").status_code == 422
+
+
+def test_ready_depends_on_the_database(monkeypatch):
+    assert client.get("/ready").status_code == 200
+
+    def down():
+        raise OperationalError("SELECT 1", {}, Exception("base arrêtée"))
+
+    monkeypatch.setattr(health, "ping", down)
+    assert client.get("/ready").status_code == 503
+    assert client.get("/health").status_code == 200  # le pod n'est pas redémarré

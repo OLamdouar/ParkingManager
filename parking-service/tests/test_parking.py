@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from src.main import app
+from src.routes import health
 
 client = TestClient(app)
 
@@ -82,3 +84,14 @@ def test_list_spots_pagination():
     ).json()["id"]
     page = client.get(f"/parkings/{pid}/spots", params={"limit": 2, "offset": 1}).json()
     assert [s["number"] for s in page] == [2, 3]
+
+
+def test_ready_depends_on_the_database(monkeypatch):
+    assert client.get("/ready").status_code == 200
+
+    def down():
+        raise OperationalError("SELECT 1", {}, Exception("base arrêtée"))
+
+    monkeypatch.setattr(health, "ping", down)
+    assert client.get("/ready").status_code == 503
+    assert client.get("/health").status_code == 200  # le pod n'est pas redémarré

@@ -12,7 +12,8 @@ from fastapi import FastAPI
 from src.db import create_tables
 from src.errors import register_error_handlers
 from src.routes import health, notifications
-from src.services.listener import listen_forever
+from src.services.listener import consume_forever
+from src.services.notifications import handle_event
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(message)s")
 
@@ -21,8 +22,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(messa
 async def lifespan(app: FastAPI):
     create_tables()
     stop_event = threading.Event()
-    thread = threading.Thread(target=listen_forever, args=(stop_event,), daemon=True)
-    thread.start()
+    threading.Thread(target=consume_forever, args=(stop_event, handle_event), daemon=True).start()
     yield
     stop_event.set()
 

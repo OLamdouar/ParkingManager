@@ -38,6 +38,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 2s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 20
     defaults:
       run:
         working-directory: ${{ matrix.service }}
@@ -52,6 +58,7 @@ jobs:
       - run: pytest
         env:
           TEST_DATABASE_URL: postgresql+psycopg://postgres:test@127.0.0.1:5432/service_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379/0
 
   frontend:
     name: Tests frontend

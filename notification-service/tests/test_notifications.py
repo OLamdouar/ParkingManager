@@ -1,16 +1,20 @@
 import json
 import threading
 import time
+import uuid
 
-import fakeredis
+import pytest
 import redis
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from src import config
+from src.db import create_tables, engine
 from src.main import app
+from src.routes import health
 from src.services import listener
-from src.services.listener import listen_forever
+from src.services.listener import consume_forever
 from src.services.notifications import handle_event, list_notifications
 
 client = TestClient(app)  # sans "with" : le listener Redis n'est pas démarré dans les tests
@@ -33,7 +37,7 @@ def test_health():
 
 
 def test_created_event_becomes_a_notification():
-    n = handle_event("reservation.created", json.dumps(CREATED))
+    n = handle_event(json.dumps(CREATED))
     assert n is not None
     assert "confirmée" in n.message
     assert "Centre" in n.message and "AB-123-CD" in n.message
@@ -42,106 +46,176 @@ def test_created_event_becomes_a_notification():
 
 def test_cancelled_event_message():
     data = {**CREATED, "event": "reservation.cancelled"}
-    n = handle_event("reservation.cancelled", json.dumps(data))
+    n = handle_event(json.dumps(data))
     assert "annulée" in n.message
 
 
 def test_invalid_json_is_ignored():
-    assert handle_event("reservation.created", "pas du json") is None
-    assert handle_event("reservation.created", "[1, 2]") is None
-    assert handle_event("reservation.created", '{"user_id": "abc"}') is None
+    assert handle_event("pas du json") is None
+    assert handle_event("[1, 2]") is None
+    assert handle_event('{"user_id": "abc"}') is None
     assert list_notifications() == []
 
 
 def test_filter_by_user():
-    handle_event("reservation.created", json.dumps(CREATED))
-    handle_event("reservation.created", json.dumps({**CREATED, "user_id": 2}))
+    handle_event(json.dumps(CREATED))
+    handle_event(json.dumps({**CREATED, "user_id": 2}))
     assert len(client.get("/notifications").json()) == 2
     only_2 = client.get("/notifications", params={"user_id": 2}).json()
     assert len(only_2) == 1 and only_2[0]["user_id"] == 2
 
 
-def wait_for(condition, timeout=3.0):
+def wait_for(condition, timeout=5.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if condition():
             return True
-        time.sleep(0.05)
+        time.sleep(0.02)
     return False
 
 
-def test_listener_receives_events_published_on_redis():
-    server = fakeredis.FakeServer()
-    factory = lambda: fakeredis.FakeRedis(server=server, decode_responses=True)
-    stop = threading.Event()
-    thread = threading.Thread(target=listen_forever, args=(stop, factory), daemon=True)
-    thread.start()
-    publisher = factory()
-    try:
-        assert wait_for(lambda: publisher.pubsub_numpat() == 1), "le listener ne s'est pas abonné"
-        publisher.publish("reservation.created", json.dumps(CREATED))
-        assert wait_for(lambda: len(list_notifications()) == 1), "notification non reçue"
-        assert list_notifications()[0].event == "reservation.created"
-    finally:
-        stop.set()
-        thread.join(timeout=3)
-
-
-def test_listener_survives_redis_outage(monkeypatch):
-    """Si Redis est injoignable, le listener réessaie au lieu de s'arrêter."""
-    monkeypatch.setattr(config, "RECONNECT_DELAY", 0.05)
-    attempts = []
-
-    def failing_factory():
-        attempts.append(1)
-        raise redis.ConnectionError("down")
-
-    stop = threading.Event()
-    thread = threading.Thread(target=listen_forever, args=(stop, failing_factory), daemon=True)
-    thread.start()
-    try:
-        assert wait_for(lambda: len(attempts) >= 3), "pas de nouvelle tentative"
-        assert thread.is_alive()
-    finally:
-        stop.set()
-        thread.join(timeout=3)
-
-
 def test_get_notification():
-    n = handle_event("reservation.created", json.dumps(CREATED))
+    n = handle_event(json.dumps(CREATED))
     assert client.get(f"/notifications/{n.id}").json() == n.model_dump()
     assert client.get("/notifications/999999").status_code == 404
 
 
 def test_filter_by_event_and_pagination():
     for event in ("reservation.created", "reservation.cancelled", "reservation.created"):
-        handle_event(event, json.dumps({**CREATED, "event": event}))
+        handle_event(json.dumps({**CREATED, "event": event}))
     created = client.get("/notifications", params={"event": "reservation.created"}).json()
     assert len(created) == 2
     page = client.get("/notifications", params={"limit": 1, "offset": 1}).json()
     assert [n["event"] for n in page] == ["reservation.cancelled"]
 
 
-def test_listener_survives_database_errors(monkeypatch):
-    """Un événement non enregistré ne doit pas arrêter l'écoute."""
+def test_same_event_is_saved_once():
+    event = json.dumps({**CREATED, "event_id": str(uuid.uuid4())})
+    assert handle_event(event) is not None
+    assert handle_event(event) is None
+    assert len(list_notifications()) == 1
+
+
+def test_reason_of_a_cancellation_is_explained():
+    data = {**CREATED, "event": "reservation.cancelled", "reason": "parking_deleted"}
+    assert "le parking a été supprimé" in handle_event(json.dumps(data)).message
+
+
+def test_values_refused_by_the_database_are_ignored():
+    """Réessayer bloquerait tous les événements suivants."""
+    assert handle_event(json.dumps({**CREATED, "user_id": 10**12})) is None
+    assert handle_event(json.dumps({**CREATED, "event_id": "abc"})) is None
+
+
+def test_old_table_is_upgraded_without_losing_data():
+    n = handle_event(json.dumps(CREATED))
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE notifications DROP COLUMN event_id"))
+    create_tables()
+    create_tables()  # sans effet la deuxième fois
+    assert client.get(f"/notifications/{n.id}").json() == n.model_dump()
+    event = json.dumps({**CREATED, "event_id": str(uuid.uuid4())})
+    assert handle_event(event) and not handle_event(event)
+
+
+# --- Lecture du stream (avec un vrai Redis)
+
+
+class Listeners:
+    """Démarre un ou plusieurs listeners, comme autant de pods."""
+
+    def __init__(self, redis_server):
+        self.redis = redis_server
+        self.stop = threading.Event()
+        self.threads = []
+
+    def publish(self, *payloads):
+        for payload in payloads:
+            self.redis().xadd(config.EVENT_SOURCE_STREAM, {"payload": payload})
+
+    def start(self, handler=handle_event, factory=None):
+        args = (self.stop, handler, factory or self.redis)
+        thread = threading.Thread(target=consume_forever, args=args, daemon=True)
+        thread.start()
+        self.threads.append(thread)
+        return thread
+
+    def remaining(self):
+        return self.redis().xlen(config.EVENT_SOURCE_STREAM)
+
+
+@pytest.fixture
+def listeners(redis_server):
+    listeners = Listeners(redis_server)
+    yield listeners
+    listeners.stop.set()
+    for thread in listeners.threads:
+        thread.join(timeout=3)
+
+
+def test_events_published_while_stopped_are_received(listeners):
+    listeners.publish(json.dumps(CREATED))
+    listeners.start()
+    assert wait_for(lambda: len(list_notifications()) == 1)
+    listeners.publish(json.dumps(CREATED), "pas du json")
+    assert wait_for(lambda: len(list_notifications()) == 2)
+    assert wait_for(lambda: listeners.remaining() == 0)  # traités puis supprimés du stream
+
+
+def test_two_pods_share_the_events(listeners, monkeypatch):
+    names = iter(["pod-1", "pod-2"])
+    monkeypatch.setattr(listener.socket, "gethostname", lambda: next(names))
+    listeners.start()
+    listeners.start()
+    listeners.publish(*(json.dumps({**CREATED, "reservation_id": i}) for i in range(30)))
+    assert wait_for(lambda: listeners.remaining() == 0)
+    ids = [n.data["reservation_id"] for n in list_notifications()]
+    assert sorted(ids) == list(range(30))  # aucun perdu, aucun en double
+
+
+def test_events_of_a_stopped_pod_are_taken_over(listeners, monkeypatch):
+    monkeypatch.setattr(config, "CLAIM_IDLE_MS", 0)
+    listeners.publish(json.dumps(CREATED))
+    stream, group = config.EVENT_SOURCE_STREAM, config.CONSUMER_GROUP
+    listeners.redis().xgroup_create(stream, group, id="0")
+    # Le pod reçoit l'événement, puis s'arrête avant de le confirmer
+    assert listeners.redis().xreadgroup(group, "pod-arrete", {stream: ">"})
+    listeners.start()
+    assert wait_for(lambda: len(list_notifications()) == 1)
+
+
+def test_listener_survives_redis_outage(listeners):
+    """Si Redis est injoignable, le listener réessaie au lieu de s'arrêter."""
+    attempts = []
+
+    def failing_factory():
+        attempts.append(1)
+        raise redis.ConnectionError("down")
+
+    thread = listeners.start(factory=failing_factory)
+    assert wait_for(lambda: len(attempts) >= 3), "pas de nouvelle tentative"
+    assert thread.is_alive()
+
+
+def test_event_is_retried_until_the_database_is_back(listeners):
     calls = []
 
-    def flaky(channel, raw):
+    def flaky(raw):
         calls.append(raw)
         if len(calls) == 1:
             raise OperationalError("INSERT", {}, Exception("base arrêtée"))
 
-    monkeypatch.setattr(listener, "handle_event", flaky)
-    server = fakeredis.FakeServer()
-    factory = lambda: fakeredis.FakeRedis(server=server, decode_responses=True)
-    stop = threading.Event()
-    thread = threading.Thread(target=listen_forever, args=(stop, factory), daemon=True)
-    thread.start()
-    try:
-        assert wait_for(lambda: factory().pubsub_numpat() == 1)
-        factory().publish("reservation.created", "1")
-        factory().publish("reservation.created", "2")
-        assert wait_for(lambda: calls == ["1", "2"])
-    finally:
-        stop.set()
-        thread.join(timeout=3)
+    listeners.publish("1", "2")
+    listeners.start(handler=flaky)
+    assert wait_for(lambda: calls == ["1", "1", "2"]), calls
+
+
+def test_ready_depends_on_the_database(monkeypatch):
+    assert client.get("/ready").status_code == 200
+
+    def down():
+        raise OperationalError("SELECT 1", {}, Exception("base arrêtée"))
+
+    monkeypatch.setattr(health, "ping", down)
+    assert client.get("/ready").status_code == 503
+    assert client.get("/health").status_code == 200  # le pod n'est pas redémarré
