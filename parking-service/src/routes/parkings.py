@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from src.clients.cache import ALL_PARKINGS, cached
 from src.routes.common import Limit, Offset, errors
 from src.schemas import Availability, Parking, ParkingIn, ParkingUpdate
 from src.services import parkings as service
@@ -14,14 +15,16 @@ def create_parking(data: ParkingIn) -> Parking:
     return service.create_parking(data)
 
 
-@router.get("", summary="Lister les parkings")
-def list_parkings(limit: Limit = None, offset: Offset = 0) -> list[Parking]:
-    return service.list_parkings(limit, offset)
+@router.get("", summary="Lister les parkings", response_model=list[Parking])
+def list_parkings(limit: Limit = None, offset: Offset = 0):
+    return cached(ALL_PARKINGS, f"{limit}:{offset}", lambda: service.list_parkings(limit, offset))
 
 
-@router.get("/{parking_id}", summary="Détail d'un parking", responses=NOT_FOUND)
-def get_parking(parking_id: int) -> Parking:
-    return service.get_parking(parking_id)
+@router.get(
+    "/{parking_id}", summary="Détail d'un parking", response_model=Parking, responses=NOT_FOUND
+)
+def get_parking(parking_id: int):
+    return cached(parking_id, "detail", lambda: service.get_parking(parking_id))
 
 
 @router.patch("/{parking_id}", summary="Modifier le nom ou l'adresse", responses=NOT_FOUND)
@@ -42,7 +45,8 @@ def delete_parking(parking_id: int) -> None:
 @router.get(
     "/{parking_id}/availability",
     summary="Places libres et totales par type de véhicule",
+    response_model=Availability,
     responses=NOT_FOUND,
 )
-def get_availability(parking_id: int) -> Availability:
-    return service.get_availability(parking_id)
+def get_availability(parking_id: int):
+    return cached(parking_id, "availability", lambda: service.get_availability(parking_id))

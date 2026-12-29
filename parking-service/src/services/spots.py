@@ -3,6 +3,7 @@ from typing import Optional
 
 from sqlalchemy import select
 
+from src.clients import cache
 from src.db import Session, paginate
 from src.errors import ConflictError, NotFoundError
 from src.models import ReservationRow, SpotRow
@@ -49,4 +50,6 @@ def update_status(spot_id: int, status: SpotStatus) -> Spot:
             raise ConflictError("Place réservée : annulez d'abord la réservation")
         row.status = status
         db.flush()
-        return Spot.model_validate(row)
+        spot = Spot.model_validate(row)
+    cache.changed(spot.parking_id)
+    return spot

@@ -7,3 +7,5 @@ resources:
   - base
   - istio
   - autoscaling
+components:
+  - cache

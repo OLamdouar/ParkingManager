@@ -1,12 +1,14 @@
 # Tests de charge (k6)
 
-Une question par étape, avec toujours les mêmes scénarios et les mêmes données de départ.
+Une question par étape, avec toujours les mêmes scénarios et les mêmes données de départ. Les étapes A, B et C
+utilisent les images 2.6.0, l'étape D les images 2.7.0.
 
 | Étape | Montages | Question |
 |---|---|---|
 | A | `A1`, `A2`, `A3` : Docker, une instance de parking-service avec 1, 2 ou 3 cœurs | Que donnent plus de cœurs, sans Kubernetes ? |
 | B | `B1`, `B2`, `B4` : Kubernetes, 1, 2 ou 4 pods fixes d'un cœur | Que donnent plus de pods ? |
 | C | `C` : Kubernetes avec autoscaling, de 2 à 6 pods | Réagit-il assez vite au pic ? |
+| D | `D` : étape C + cache des lectures | De combien le cache soulage-t-il la base ? |
 
 ## Scénarios
 

@@ -32,6 +32,11 @@ services:
       timeout: 3s
       retries: 5
 
+  # Cache des lectures : rien sur le disque, le perdre est sans conséquence
+  redis-cache:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+
   user-db:
     <<: *postgres
     environment:
@@ -100,6 +105,7 @@ services:
       DATABASE_URL: postgresql+psycopg://parking_service:dev@parking-db:5432/parkings
       USER_SERVICE_GRPC_ADDR: user-service:50051
       REDIS_URL: redis://redis:6379/0
+      CACHE_URL: redis://redis-cache:6379/0
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:${PARKING_SERVICE_PORT:-8000}:8000"

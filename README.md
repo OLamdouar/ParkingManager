@@ -59,10 +59,10 @@ Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes), Pyt
 python scripts/setup_cluster.py
 
 # 2. Construire les images (la version est dans k8s/base/kustomization.yaml)
-docker build -t user-service:2.6.0 user-service
-docker build -t parking-service:2.6.0 parking-service
-docker build -t notification-service:2.6.0 notification-service
-docker build -t frontend:2.6.0 frontend
+docker build -t user-service:2.7.0 user-service
+docker build -t parking-service:2.7.0 parking-service
+docker build -t notification-service:2.7.0 notification-service
+docker build -t frontend:2.7.0 frontend
 
 # 3. Déployer
 kubectl apply -k k8s
@@ -83,6 +83,7 @@ pendant quelques secondes.
 | `frontend` | Deployment | 2 | Sans état |
 | `user-db`, `parking-db`, `notification-db` | StatefulSet + volume | 1 | Les données survivent à la suppression du pod |
 | `redis` | Deployment + volume | 1 | Les événements en attente survivent à la suppression du pod |
+| `redis-cache` | Deployment | 1 | Cache des lectures : le perdre est sans conséquence |
 | `parking-manager` | Gateway Istio | | HTTPS, et mêmes routes que la gateway de Docker Compose |
 
 - Publier une nouvelle version : construire les images avec un nouveau tag, changer `newTag` dans
