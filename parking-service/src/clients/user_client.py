@@ -1,4 +1,5 @@
 """Client gRPC du service Utilisateurs (contrat : proto/user.proto)."""
+import json
 import threading
 from typing import Optional
 
@@ -17,7 +18,25 @@ VEHICLE_TYPES = {
 # Par défaut, gRPC peut attendre 20 s une adresse qui ne répond plus, puis jusqu'à
 # 2 minutes avant de retenter une connexion perdue. On réessaie vite pour repartir dès que le service Utilisateurs revient,
 # même si son adresse IP a changé (conteneur recréé).
+#
+# retryPolicy : ListVehicles est une lecture, la répéter est sans risque. gRPC refait jusqu'à
+# 4 essais, de plus en plus espacés, sans jamais dépasser USER_SERVICE_TIMEOUT au total.
+SERVICE_CONFIG = {
+    "methodConfig": [
+        {
+            "name": [{"service": "parkingmanager.user.v1.UserService", "method": "ListVehicles"}],
+            "retryPolicy": {
+                "maxAttempts": 4,
+                "initialBackoff": "0.2s",
+                "maxBackoff": "1s",
+                "backoffMultiplier": 2,
+                "retryableStatusCodes": ["UNAVAILABLE"],
+            },
+        }
+    ]
+}
 CHANNEL_OPTIONS = [
+    ("grpc.service_config", json.dumps(SERVICE_CONFIG)),
     ("grpc.min_reconnect_backoff_ms", 1000),
     ("grpc.initial_reconnect_backoff_ms", 500),
     ("grpc.max_reconnect_backoff_ms", 2000),

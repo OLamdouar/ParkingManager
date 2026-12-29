@@ -3,6 +3,35 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 2.4.0 (2026-12-29)
+
+Reliability: no lost events, and clear errors.
+
+### Added
+- Deleting a user or vehicle cancels their reservations and frees the spots. Deleting a user, a vehicle or a
+  parking notifies the people concerned.
+- A reservation can be repeated safely: with an `Idempotency-Key` header, the same request returns the first
+  result.
+- `GET /ready` on each service checks its database. Kubernetes stops sending requests to a pod that is not
+  ready.
+- Interface: delete your profile, delete a vehicle that has a reservation, a "Réessayer" button after a
+  temporary failure, and a banner when the data on screen may be out of date.
+- `scripts/failure_test.py` kills each component in turn and checks that no event is lost.
+- GitHub Actions runs the tests, checks the Kubernetes files and builds the images.
+
+### Changed
+- Events go through Redis Streams instead of Pub/Sub. They are saved with the change they announce, kept on
+  disk by Redis, and deleted only once processed.
+- `notification-service` runs 2 pods. An event received twice is saved once.
+- Reads, reservations and the gRPC call are retried after a temporary failure. Errors 4xx never are.
+- Every request in the interface has a time limit. Errors say what failed, why and what to do.
+- **Breaking:** `user-service` needs Redis (`REDIS_URL`).
+- The Kubernetes files no longer name a Docker Hub account.
+
+### Fixed
+- The profile page and the reservation form no longer load forever when a service is down.
+- `/health` still answers when a service is very busy, so Kubernetes does not restart it.
+
 ## 2.3.0 (2026-12-28)
 
 Full deployment on Kubernetes.

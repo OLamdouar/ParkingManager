@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header
 
 from src.routes.common import Limit, Offset, errors
 from src.schemas import Reservation, ReservationIn
@@ -24,9 +24,17 @@ RESERVATION_NOT_FOUND = errors({404: "Réservation introuvable"})
         }
     ),
 )
-def create_reservation(parking_id: int, data: ReservationIn) -> Reservation:
-    """Attribue une place libre du même type que le véhicule de l'utilisateur."""
-    return service.create_reservation(parking_id, data)
+def create_reservation(
+    parking_id: int,
+    data: ReservationIn,
+    idempotency_key: Annotated[Optional[str], Header(min_length=8, max_length=100)] = None,
+) -> Reservation:
+    """Attribue une place libre du même type que le véhicule de l'utilisateur.
+
+    Avec l'en-tête `Idempotency-Key`, la même demande peut être envoyée plusieurs fois : elle
+    ne crée qu'une réservation et renvoie toujours le premier résultat.
+    """
+    return service.create_reservation(parking_id, data, idempotency_key)
 
 
 @router.get(

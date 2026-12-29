@@ -1,5 +1,17 @@
-# Redis : bus d'événements entre les services (Pub/Sub).
-# Image officielle, pas de volume : les événements sont éphémères.
+# Redis : événements entre les services (Streams).
+# Les événements en attente sont gardés sur un volume : ils survivent à l'arrêt du pod.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  labels:
+    app: redis
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,6 +20,9 @@ metadata:
     app: redis
 spec:
   replicas: 1
+  # L'ancien pod doit s'arrêter avant le nouveau : deux Redis ne peuvent pas partager le volume
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: redis
@@ -19,6 +34,11 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
+          # Chaque événement est écrit sur le disque avant d'être accepté
+          args: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
           ports:
             - containerPort: 6379
           readinessProbe:
@@ -38,6 +58,10 @@ spec:
             limits:
               cpu: 250m
               memory: 128Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: redis-data
 ---
 apiVersion: v1
 kind: Service

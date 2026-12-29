@@ -4,9 +4,11 @@ Ils ont leur propre base (suffixe _test), donc les données de développement
 ne sont jamais touchées.
 """
 import os
+import uuid
 
 import psycopg
 import pytest
+import redis
 from psycopg import sql
 from sqlalchemy import make_url, text
 
@@ -43,13 +45,33 @@ def empty_tables(database):
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
 
-@pytest.fixture(autouse=True)
-def published_events(monkeypatch):
-    """Par défaut, aucun test ne contacte un vrai Redis : les événements sont capturés."""
-    from src.clients import event_bus
+@pytest.fixture
+def saved_events():
+    """Événements en attente d'envoi à Redis."""
+    from src.db import Session
+    from src.models import OutboxRow
 
-    events = []
-    monkeypatch.setattr(
-        event_bus, "publish_event", lambda event_type, data: events.append((event_type, data))
-    )
-    return events
+    def read():
+        with Session() as db:
+            return [row.payload for row in db.query(OutboxRow).order_by(OutboxRow.id)]
+
+    return read
+
+
+@pytest.fixture
+def redis_server(monkeypatch):
+    """Vrai Redis : docker compose up -d redis. Chaque test a son propre stream, effacé à la fin."""
+    from src import config
+
+    url = os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:6379/0")
+
+    def connect():
+        return redis.Redis.from_url(url, decode_responses=True, socket_timeout=5)
+
+    stream = f"test-{uuid.uuid4()}"
+    monkeypatch.setattr(config, "EVENT_SOURCE_STREAM", stream)
+    monkeypatch.setattr(config, "RECONNECT_DELAY", 0.05)
+    monkeypatch.setattr(config, "BLOCK_MS", 50)
+    connect().ping()
+    yield connect
+    connect().delete(stream)

@@ -28,7 +28,7 @@ containers support them, which makes 9 containers in Docker Compose.
 |---|---|---|
 | `gateway` (nginx) | Single entry point: sends each request to the right service | 8080 |
 | `frontend` (React) | Web interface | through the gateway |
-| `redis` | Carries events from `parking-service` to `notification-service` | 6379 |
+| `redis` | Carries the events between the services (Streams, kept on disk) | 6379 |
 | `user-db`, `parking-db`, `notification-db` | One PostgreSQL database per service | 5433, 5434, 5435 |
 
 ```mermaid
@@ -39,16 +39,17 @@ flowchart LR
     G -->|"/api/parkings, /api/spots, /api/reservations"| P[parking-service]
     G -->|"/api/notifications"| N[notification-service]
     P -->|"gRPC ListVehicles"| U
-    P -->|"publishes events"| R[(redis)]
-    R -->|"delivers events"| N
+    P -->|"reservation-events"| R[(redis)]
+    U -->|"user-events"| R
+    R -->|"reservation-events"| N
+    R -->|"user-events"| P
     U --> UD[(user-db)]
     P --> PD[(parking-db)]
     N --> ND[(notification-db)]
 ```
 
-On Kubernetes, an Ingress replaces the gateway and applies the same `/api` rules.
-`user-service`, `parking-service` and `frontend` run 2 pods each; `notification-service` runs only 1
-([why](#why-only-one-pod)).
+On Kubernetes, an Ingress replaces the gateway and applies the same `/api` rules. The three services and
+the frontend run 2 pods each.
 
 ## 2. How the services talk to each other
 
@@ -56,10 +57,10 @@ On Kubernetes, an Ingress replaces the gateway and applies the same `/api` rules
 |---|---|---|---|---|
 | Browser | All 3 services, through the gateway | REST (JSON) | Yes | Everything the user does |
 | `parking-service` | `user-service` | gRPC | Yes, 3 seconds at most | Checking the user and vehicle before reserving |
-| `parking-service` | `notification-service` | Redis Pub/Sub | No | Announcing a reservation or cancellation |
+| `parking-service` | `notification-service` | Redis Streams | No | Announcing a reservation or cancellation |
+| `user-service` | `parking-service` | Redis Streams | No | Announcing a deleted user or vehicle |
 
-These are the only two links between services. `user-service` never calls another service, and
-`notification-service` never calls one either. No service reads another service's database.
+These are the only links between services. No service reads another service's database.
 
 **Why two technologies?** To reserve, `parking-service` needs an answer: does this vehicle belong to
 this user, and is it a car or a motorcycle? It cannot continue without it, so it makes a direct call
@@ -84,16 +85,18 @@ It returns `NOT_FOUND` if the user does not exist. `parking-service` turns gRPC 
 
 ### The Redis events
 
-| Channel | Published when |
-|---|---|
-| `reservation.created` | A reservation has been saved |
-| `reservation.cancelled` | A reservation has been cancelled |
+| Stream | Event | Published when | Read by |
+|---|---|---|---|
+| `reservation-events` | `reservation.created` | A reservation has been saved | `notification-service` |
+| `reservation-events` | `reservation.cancelled` | A reservation has been cancelled, by its user or because of a deletion | `notification-service` |
+| `user-events` | `user.deleted`, `vehicle.deleted` | A user or vehicle has been deleted | `parking-service` |
 
-Both carry the same fields:
+Each message has one field, `payload`, which contains JSON:
 
 ```json
 {
-  "event": "reservation.created",
+  "event_id": "0b0e5a52-7a0b-4f0e-9d7e-0f3f0f6f2f11",
+  "event": "reservation.cancelled",
   "timestamp": "2026-12-24T10:00:00+00:00",
   "reservation_id": 1,
   "parking_id": 1,
@@ -103,23 +106,48 @@ Both carry the same fields:
   "user_id": 1,
   "vehicle_id": 1,
   "plate": "AB-123-CD",
-  "vehicle_type": "car"
+  "vehicle_type": "car",
+  "reason": "vehicle_deleted"
 }
 ```
 
-The event contains everything needed to write the notification, so `notification-service` does not
-have to ask another service for the parking name or the plate.
+`reason` is only present when a deletion caused the cancellation: `user_deleted`, `vehicle_deleted` or
+`parking_deleted`. The event contains everything needed to write the notification, so
+`notification-service` does not have to ask another service for the parking name or the plate.
+
+### Why no event is lost
+
+An event crosses three places. Each one keeps it until the next one has it.
+
+```mermaid
+flowchart LR
+    T["1. Service database<br/>change + event,<br/>one transaction"] -->|"sent by a background thread"| S["2. Redis stream<br/>written to disk"]
+    S -->|"consumer group"| C["3. Receiving service<br/>processed, then confirmed"]
+```
+
+1. **Outbox.** The event is saved in the `outbox` table, in the same transaction as the change it announces:
+   both are saved, or neither. A background thread then sends it to Redis and deletes it. If Redis is down,
+   the thread tries again every 2 seconds.
+2. **Stream.** Redis writes each event to disk before accepting it (`appendfsync always`), and keeps it until
+   it is confirmed.
+3. **Consumer group.** Redis gives each event to one pod of the group. The pod confirms it after processing
+   it. If its database is down, it tries again. If the pod dies, another pod takes the event over after 30
+   seconds.
+
+The price is that an event can arrive **twice**, for example if a pod dies between processing and
+confirming. Receivers must accept this: `notification-service` ignores an `event_id` that it has already
+saved, and `parking-service` finds nothing left to cancel.
 
 ## 3. Operation by operation
-
-Only **two operations** involve more than one microservice:
 
 | Operation | Services involved | gRPC | Redis event |
 |---|---|---|---|
 | **Reserve a spot** | parking, user, notification | Yes | `reservation.created` |
 | **Cancel a reservation** | parking, notification | No | `reservation.cancelled` |
-| Manage users and vehicles | user | No | None |
-| Manage parkings and spots, see availability | parking | No | None |
+| **Delete a user or vehicle** | user, parking, notification | No | `user.deleted` or `vehicle.deleted`, then one `reservation.cancelled` per reservation |
+| **Delete a parking** | parking, notification | No | One `reservation.cancelled` per reservation |
+| Create and edit users and vehicles | user | No | None |
+| Create and edit parkings and spots, see availability | parking | No | None |
 | List reservations | parking | No | None |
 | Read notifications | notification | No | None |
 
@@ -139,32 +167,50 @@ sequenceDiagram
     P->>D: Does the parking exist?
     P->>U: gRPC ListVehicles(user_id)
     U-->>P: The user's vehicles
-    P->>D: Lock a free spot, mark it reserved, save the reservation
-    P->>R: Publish reservation.created
+    P->>D: Lock a free spot, save the reservation and its event
     P-->>B: 201 with the reservation
+    P->>R: Send reservation.created
     R->>N: Deliver the event
     N->>N: Save the notification in notification-db
+    N->>R: Confirm the event
 ```
 
 1. `parking-service` checks that the parking exists (otherwise 404).
 2. It gets the user's vehicles over gRPC. If `vehicle_id` is not among them, it returns 404.
 3. In one database transaction, it checks that the vehicle has no reservation yet, takes the free spot
-   with the lowest number for that vehicle type, marks it `reserved` and saves the reservation. If
-   there is no free spot, or the vehicle already has a reservation, it returns 409.
-4. After the transaction is saved, it publishes `reservation.created`.
+   with the lowest number for that vehicle type, marks it `reserved`, and saves the reservation and its
+   event. If there is no free spot, or the vehicle already has a reservation, it returns 409.
+4. A background thread sends `reservation.created` to Redis, usually within a few milliseconds.
 
 Two people cannot get the same spot: the query uses `FOR UPDATE SKIP LOCKED`, so a second request
 skips a spot that another request is already taking.
+
+**Repeating a request safely.** If the answer is lost on the way, the browser cannot know whether the
+reservation was made. It therefore sends an `Idempotency-Key` header, a random value for each request. The
+key is saved with the reservation: the same request sent again with the same key returns the first result
+instead of an error. Keys are kept for at least a day, then deleted when the service starts.
 
 ### Cancel a reservation
 
 `DELETE /api/reservations/{reservation_id}`
 
-1. In one transaction, `parking-service` sets the spot back to `free` and deletes the reservation.
-2. It publishes `reservation.cancelled`.
-3. `notification-service` saves a notification.
+1. In one transaction, `parking-service` sets the spot back to `free`, deletes the reservation and saves the
+   `reservation.cancelled` event.
+2. `notification-service` receives the event and saves a notification.
 
 `user-service` is not involved: the plate was copied into the reservation when it was made.
+
+### Delete a user or a vehicle
+
+`DELETE /api/users/{user_id}` or `DELETE /api/vehicles/{vehicle_id}`
+
+1. `user-service` deletes the row and saves `user.deleted` or `vehicle.deleted` in the same transaction.
+2. `parking-service` receives the event and cancels the reservations concerned. Each cancellation frees the
+   spot and creates its own `reservation.cancelled` event.
+3. `notification-service` saves one notification per cancelled reservation.
+
+The deletion is therefore immediate, and the cancellation follows, usually in less than a second. If
+`parking-service` is down, the reservations are cancelled when it comes back.
 
 ## 4. notification-service explained
 
@@ -178,7 +224,7 @@ Notifications page of the application.
 
 | Part | What it does | File |
 |---|---|---|
-| **Listener** | Runs in a background thread, receives events, **writes** notifications | [`services/listener.py`](../notification-service/src/services/listener.py) |
+| **Listener** | Runs in a background thread, reads the stream, **writes** notifications | [`services/listener.py`](../notification-service/src/services/listener.py) |
 | **REST API** | Answers the frontend, **reads** notifications | [`routes/notifications.py`](../notification-service/src/routes/notifications.py) |
 
 The two parts share only the database. This is why there is no `POST /notifications` route: the only
@@ -186,19 +232,25 @@ way to create a notification is to publish an event on Redis.
 
 ### What happens to an event
 
-1. **Startup.** `main.py` creates the table if needed, then starts the listener thread.
-2. **Subscription.** The listener subscribes to the pattern `reservation.*`, which matches both channels.
-3. **Reception.** When `parking-service` publishes, Redis immediately passes the message to the listener.
-   The listener calls `handle_event(channel, message)`.
-4. **Transformation.** `handle_event` reads the JSON and `build_message` writes the sentence:
+1. **Startup.** `main.py` creates the table if needed, then starts the listener thread. The listener creates
+   the consumer group `notification-service` if it does not exist. The group starts at the oldest event.
+2. **Reception.** The listener asks Redis for the next events and waits up to a second for them. It first
+   handles those it received earlier without confirming them.
+3. **Transformation.** `handle_event` reads the JSON and `build_message` writes the sentence:
    - created: `Réservation n°1 confirmée : place 2 (car) du parking « Centre » pour le véhicule AB-123-CD.`
    - cancelled: `Réservation n°1 annulée : place 2 (car) du parking « Centre » (véhicule AB-123-CD) est de nouveau libre.`
-5. **Storage.** It saves one row in `notifications`, including the complete original event in `data`.
+   - cancelled by a deletion: `Réservation n°1 annulée, car le véhicule a été supprimé : place 2 …`
+4. **Storage.** It saves one row in `notifications`, including the complete original event in `data`. If the
+   `event_id` is already there, nothing is saved.
+5. **Confirmation.** The listener confirms the event and removes it from the stream.
 6. **Display.** The frontend calls `GET /api/notifications?user_id=1` every 5 seconds. The service
    never contacts the browser, so a new notification can take about 5 seconds to appear.
 
-The frontend writes its own title from `data` for these two events, so `message` is mainly seen
-through the API.
+If `notification-db` is down at step 4, the event is not confirmed and the listener tries again every 2
+seconds. An event that can never be saved (invalid JSON, a field of the wrong type) is ignored with a
+warning, so that it does not block the following ones.
+
+The frontend writes its own title from `data` for these events, so `message` is mainly seen through the API.
 
 ### Read and unread
 
@@ -206,32 +258,19 @@ The service does not know what has been read. The browser remembers the last not
 by each user (`localStorage`), and counts those with a higher id as unread. On another browser or
 device, they therefore all appear unread again.
 
-### What Redis Pub/Sub does and does not do
+### Why Streams and not Pub/Sub
 
-Pub/Sub works like a live radio broadcast: whoever is listening receives the message, and Redis
-keeps no copy.
-
-- If `notification-service` is stopped, events published meanwhile are **lost for good**.
-- `parking-service` does not know whether anyone received the event.
-- If Redis stops, the listener tries to reconnect every 2 seconds.
-- If `notification-db` is down when an event arrives, the event is lost and an error is logged.
-- A message that is not valid JSON, or has a field of the wrong type, is ignored with a warning.
-
-Redis Streams would keep each message until it is processed. That covers a stopped `notification-service`,
-but not a Redis that is down when `parking-service` publishes: the event would also have to be saved in
-`parking-db` first, then published from there (outbox pattern).
-
-### Why only one pod
-
-Pub/Sub sends each message to **every** subscriber. With two pods, each would save the event and every
-notification would appear twice.
+The first version used Redis Pub/Sub, which works like a live radio broadcast: whoever is listening receives
+the message, and Redis keeps no copy. An event published while `notification-service` was stopped was lost,
+and two pods would each have saved every notification. A stream keeps its events, and a consumer group shares
+them between the pods.
 
 ### Try it by hand
 
 With Docker Compose running, publish an event yourself, without making a reservation. In Bash:
 
 ```bash
-docker compose exec redis redis-cli PUBLISH reservation.created '{"event":"reservation.created","reservation_id":1,"parking_name":"Centre","spot_number":1,"vehicle_type":"car","plate":"AB-123-CD","user_id":1}'
+docker compose exec redis redis-cli XADD reservation-events '*' payload '{"event":"reservation.created","reservation_id":1,"parking_name":"Centre","spot_number":1,"vehicle_type":"car","plate":"AB-123-CD","user_id":1}'
 curl http://localhost:8002/notifications
 docker compose logs notification-service
 ```
@@ -241,8 +280,10 @@ docker compose logs notification-service
 Through the gateway, add `/api` in front: `/parkings` becomes `http://localhost:8080/api/parkings`.
 Directly on a service, there is no prefix: `http://localhost:8000/parkings`.
 
-- Every service also has `GET /health` (used by Docker and Kubernetes) and interactive documentation at
-  `/docs`. Both are only reachable on the service's own port, not through the gateway.
+- Every service also has interactive documentation at `/docs`, and two checks used by Kubernetes. They are
+  only reachable on the service's own port, not through the gateway.
+  - `GET /health`: the web server responds. If it fails, the pod is restarted.
+  - `GET /ready`: the database responds too. If it fails, the pod receives no requests but keeps running.
 - Errors have the form `{"detail": "..."}`. Any route can return 422 (invalid data) or 503 (the
   service's database is down), so the tables list only the other errors.
 - `limit` (1 to 1000) and `offset` paginate a list. Without `limit`, the whole list is returned.
@@ -256,11 +297,11 @@ Directly on a service, there is no prefix: `http://localhost:8000/parkings`.
 | GET | `/users` | List users (`limit`, `offset`) | 200 | |
 | GET | `/users/{user_id}` | Get a user | 200 | 404 |
 | PATCH | `/users/{user_id}` | Change `name` and/or `email` | 200 | 404, 409 email already used |
-| DELETE | `/users/{user_id}` | Delete a user and their vehicles | 204 | 404 |
+| DELETE | `/users/{user_id}` | **Delete a user** and their vehicles, and cancel their reservations | 204 | 404 |
 | POST | `/users/{user_id}/vehicles` | Add a vehicle: `plate`, `vehicle_type` | 201 | 404, 409 plate already registered |
 | GET | `/users/{user_id}/vehicles` | List a user's vehicles | 200 | 404 |
 | GET | `/vehicles/{vehicle_id}` | Get a vehicle | 200 | 404 |
-| DELETE | `/vehicles/{vehicle_id}` | Delete a vehicle | 204 | 404 |
+| DELETE | `/vehicles/{vehicle_id}` | **Delete a vehicle** and cancel its reservation | 204 | 404 |
 
 `vehicle_type` is `car` or `motorcycle`. Emails are stored in lower case and plates in upper case.
 
@@ -274,18 +315,18 @@ It also exposes the gRPC method `ListVehicles` on port 50051, for other services
 | GET | `/parkings` | List parkings (`limit`, `offset`) | 200 | |
 | GET | `/parkings/{parking_id}` | Get a parking | 200 | 404 |
 | PATCH | `/parkings/{parking_id}` | Change `name` and/or `address` | 200 | 404 |
-| DELETE | `/parkings/{parking_id}` | Delete a parking, its spots and its reservations | 204 | 404 |
+| DELETE | `/parkings/{parking_id}` | **Delete a parking**, its spots and its reservations | 204 | 404 |
 | GET | `/parkings/{parking_id}/availability` | Total and free spots per vehicle type | 200 | 404 |
 | GET | `/parkings/{parking_id}/spots` | List spots (`vehicle_type`, `status`, `limit`, `offset`) | 200 | 404 |
 | GET | `/spots/{spot_id}` | Get a spot | 200 | 404 |
 | PATCH | `/spots/{spot_id}` | Change `status`: `free`, `occupied` or `reserved` | 200 | 404, 409 freeing a spot that has a reservation |
-| POST | `/parkings/{parking_id}/reservations` | **Reserve a spot**: `user_id`, `vehicle_id` | 201 | 404, 409, 502, 503 |
+| POST | `/parkings/{parking_id}/reservations` | **Reserve a spot**: `user_id`, `vehicle_id`, optional `Idempotency-Key` header | 201 | 404, 409, 502, 503 |
 | GET | `/parkings/{parking_id}/reservations` | List a parking's reservations (`limit`, `offset`) | 200 | 404 |
 | GET | `/reservations` | List reservations (`user_id`, `limit`, `offset`) | 200 | |
 | GET | `/reservations/{reservation_id}` | Get a reservation | 200 | 404 |
 | DELETE | `/reservations/{reservation_id}` | **Cancel a reservation** | 204 | 404 |
 
-The two routes in bold are the ones that publish an event. The number of spots cannot be changed after
+The routes in bold publish events. The number of spots cannot be changed after
 a parking is created.
 
 ### notification-service (port 8002)
@@ -298,8 +339,10 @@ a parking is created.
 ## 6. Database schemas
 
 Each service creates its missing tables at startup from its `src/models.py`. The SQL below is the
-equivalent of those models. An existing table is never modified: after changing a model, the
-development databases must be erased with `docker compose down -v`.
+equivalent of those models. A new column in an existing table must be added by hand: see `UPGRADES` in
+`notification-service/src/db.py`.
+
+The diagram leaves out two technical tables: `outbox` and `reservation_requests`.
 
 ```mermaid
 erDiagram
@@ -344,6 +387,7 @@ erDiagram
     }
     notifications {
         int id PK
+        uuid event_id UK
         varchar event
         int user_id "in user-db"
         text message
@@ -371,6 +415,11 @@ CREATE TABLE vehicles (
     vehicle_type VARCHAR(10) NOT NULL CHECK (vehicle_type IN ('car', 'motorcycle'))
 );
 CREATE INDEX ix_vehicles_user_id ON vehicles (user_id);
+
+CREATE TABLE outbox (      -- events not yet sent to Redis
+    id      SERIAL PRIMARY KEY,
+    payload JSONB NOT NULL
+);
 ```
 
 ### parking-db (database `parkings`)
@@ -405,6 +454,18 @@ CREATE TABLE reservations (
 );
 CREATE INDEX ix_reservations_parking_id ON reservations (parking_id);
 CREATE INDEX ix_reservations_user_id ON reservations (user_id);
+
+CREATE TABLE reservation_requests (  -- requests already processed
+    key         VARCHAR(100) PRIMARY KEY,
+    reservation JSONB NOT NULL,      -- the answer that was given
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_reservation_requests_created_at ON reservation_requests (created_at);
+
+CREATE TABLE outbox (                -- events not yet sent to Redis
+    id      SERIAL PRIMARY KEY,
+    payload JSONB NOT NULL
+);
 ```
 
 - `UNIQUE` on `spot_id` and `vehicle_id` means one reservation per spot and one per vehicle.
@@ -416,12 +477,14 @@ CREATE INDEX ix_reservations_user_id ON reservations (user_id);
 ```sql
 CREATE TABLE notifications (
     id        SERIAL PRIMARY KEY,
+    event_id  UUID,           -- a duplicate event is ignored
     event     VARCHAR(100) NOT NULL,
     user_id   INTEGER,        -- id from user-db, no foreign key
     message   TEXT NOT NULL,
     timestamp VARCHAR(50),    -- ISO date of the event, stored as text
     data      JSONB NOT NULL  -- the complete original event
 );
+CREATE UNIQUE INDEX uq_notifications_event_id ON notifications (event_id);
 CREATE INDEX ix_notifications_event ON notifications (event);
 CREATE INDEX ix_notifications_user_id ON notifications (user_id);
 ```
@@ -431,59 +494,45 @@ CREATE INDEX ix_notifications_user_id ON notifications (user_id);
 | Stopped | Effect |
 |---|---|
 | `user-service` | New reservations fail with 503. Cancelling, parkings and notifications still work. |
-| `notification-service` | Reservations work. Their notifications are never created. |
-| `redis` | Reservations work, possibly a little slower. Their notifications are never created. |
+| `notification-service` | Everything else works. The notifications are created when it comes back. |
+| `redis` | Everything works. The notifications and the cancellations caused by a deletion wait for its return. |
 | `parking-service` | Parkings and reservations are unavailable. Users, vehicles and past notifications still work. |
 | `user-db` | Users and vehicles return 503, and so do new reservations. |
 | `parking-db` | Parkings, spots and reservations return 503. |
-| `notification-db` | Notifications return 503. Events that arrive meanwhile are lost. |
+| `notification-db` | Notifications return 503. New ones are created when it comes back. |
 
-`/health` only shows that the web server responds. It checks neither the database, nor Redis, nor the
-listener.
+[`scripts/failure_test.py`](../scripts/failure_test.py) checks this table: it kills each component in turn while
+reservations are made, then verifies that every expected event was received exactly once.
 
 ## 8. Errors, time limits and retries
 
-How the application behaves today.
+**Rule:** a request is only repeated automatically when repeating it is safe. That means reads, the gRPC
+call, and reservations thanks to their key. Errors 4xx are never retried, since the answer would be the same.
 
 | Where | Time limit | Automatic retry |
 |---|---|---|
-| Browser → gateway | None set in the frontend | Reads: once, except after a 4xx error. Writes: never |
+| Browser → gateway | Reads 5 seconds, writes 10 seconds | Reads and reservations: twice, after 0.5 then 1 second. Other writes: no, a "Réessayer" button instead |
 | Gateway → service | 2 seconds to connect | Docker Compose: no. Kubernetes: the Ingress tries another pod for reads (its default setting) |
-| `parking-service` → `user-service` (gRPC) | 3 seconds in total by default | The connection is retried within that time, the call itself is not |
-| `parking-service` → Redis | 1 second to connect, 1 second to answer | No: the event is lost and a warning is logged |
-| `notification-service` → Redis | 2 seconds to connect | Yes, every 2 seconds |
-| Service → its database | 3 seconds to connect | No: the service returns 503 |
+| `parking-service` → `user-service` (gRPC) | 3 seconds for all the attempts | Up to 4 attempts, from 0.2 to 1 second apart |
+| Outbox → Redis | 1 second to connect, 2 seconds to answer | Yes, every 2 seconds, without limit |
+| Listener → Redis | 2 seconds to connect | Yes, every 2 seconds, without limit |
+| Service → its database | 2 seconds to connect | No: the service returns 503 |
 
 In the interface:
 
-- A failed action shows its error in a toast, or inside the form that sent it.
-- A page that cannot load its data shows an error, with a button to try again on most pages.
-- Some failures are **not** shown, see the known limits below.
+- Every error says what failed, why, and what to do. The message differs for no connection, a time limit
+  reached, a service that is down, a conflict and invalid data.
+- After a write that reached its time limit, the message asks to check before trying again, because the
+  request may have worked.
+- A banner shows that a new attempt is in progress, or that the data on screen could not be refreshed.
+- Several toasts can be visible at once.
 
 ## 9. Known limits
 
-**Data**
-
-- **Deleting a user or vehicle does not cancel its reservations.** `parking-service` is not informed, so the
-  spots stay reserved. The interface avoids this for vehicles: it does not offer to delete one that has a
-  reservation. The API does not check.
-- **Deleting a parking notifies nobody.** Its reservations disappear with it, but no
-  `reservation.cancelled` event is published.
-- **Events can be lost**, as explained in [section 4](#what-redis-pubsub-does-and-does-not-do). The user is
-  not told: only the services' logs show it.
-- **`notification-service` cannot run more than one pod** ([why](#why-only-one-pod)).
-
-**Interface**
-
-- **Two screens can keep loading forever:** the profile page when `user-service` is down, and the reservation
-  form when the user's reservations cannot be loaded.
-- **A failed background refresh is not shown** on most pages: the previous data stays on screen.
-- **Only one toast is visible at a time:** a new one replaces the previous one.
-- **Repeating a reservation gives a misleading error.** If the first request worked but its response was
-  lost, the second one returns 409 "Ce véhicule a déjà une réservation". The spot is not reserved twice.
-
-**Security**
-
+- **A reservation made at the very moment its user is deleted can survive.** If the deletion happens between the
+  gRPC check and the end of the reservation, a few milliseconds, the event can be processed too early.
+- **An event is announced after a short delay.** Just after deleting a vehicle, its reservation can still be
+  visible for a moment.
 - **There is no login.** Anyone can read or cancel any reservation. Choosing a profile in the frontend is
   not a secure login.
 - **The cluster is not secured yet:** no HTTPS, RBAC or network policies, and development passwords.

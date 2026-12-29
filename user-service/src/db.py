@@ -15,9 +15,20 @@ engine = create_engine(
     pool_size=10,
     max_overflow=20,
     pool_pre_ping=True,  # remplace les connexions perdues (base redémarrée)
-    connect_args={"connect_timeout": 3},
+    # Répondre une erreur avant la limite de 5 secondes de l'interface
+    connect_args={"connect_timeout": 2},
 )
 Session = sessionmaker(engine, expire_on_commit=False)
+
+# Connexion réservée à la readiness probe : elle répond même si toutes les autres sont occupées
+ping_engine = create_engine(
+    config.DATABASE_URL,
+    pool_size=1,
+    max_overflow=1,
+    pool_timeout=2,
+    pool_pre_ping=True,
+    connect_args={"connect_timeout": 2},
+)
 
 
 class Base(DeclarativeBase):
@@ -33,6 +44,12 @@ def create_tables() -> None:
         # Le verrou est libéré à la fin de la transaction.
         connection.execute(text("SELECT pg_advisory_xact_lock(1)"))
         Base.metadata.create_all(connection)
+
+
+def ping() -> None:
+    """Lève OperationalError si la base ne répond pas."""
+    with ping_engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
 
 
 def paginate(query: Select, limit: Optional[int], offset: int) -> Select:

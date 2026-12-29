@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type Parking } from '../api'
 import { Dialog, Empty, ErrorNotice, Loading } from '../components/ui'
-import { useAction, useParkings } from '../queries'
+import { every, useAction, useParkings } from '../queries'
 
 const normalize = (s: string) =>
   s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
@@ -34,7 +34,7 @@ export function Parkings() {
         />
       )}
       {isPending && <Loading />}
-      {error && <ErrorNotice error={error} retry={refetch} />}
+      {error && !data && <ErrorNotice error={error} retry={refetch} />}
       {data?.length === 0 && (
         <Empty title="Aucun parking pour le moment">
           <p>Ajoutez un premier parking avec son nombre de places.</p>
@@ -52,10 +52,10 @@ export function Parkings() {
 }
 
 function ParkingSign({ parking }: { parking: Parking }) {
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ['availability', parking.id],
     queryFn: () => api.availability(parking.id),
-    refetchInterval: 10_000,
+    refetchInterval: every(10_000),
   })
   const counts = data?.availability
   return (
@@ -69,6 +69,7 @@ function ParkingSign({ parking }: { parking: Parking }) {
           <span>{parking.address}</span>
         </span>
         <span className="sign-counts">
+          {error && !counts && <span>Places libres inconnues</span>}
           {counts &&
             (['car', 'motorcycle'] as const).map(
               (type) =>
@@ -93,7 +94,6 @@ function AddParking({ onClose }: { onClose: () => void }) {
   const create = useAction(api.createParking, {
     success: (p) => `Parking ${p.name} ajouté`,
     onSuccess: (p) => navigate(`/parkings/${p.id}`),
-    inlineError: true,
   })
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()

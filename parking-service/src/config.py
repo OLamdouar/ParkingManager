@@ -5,8 +5,18 @@ import os
 USER_SERVICE_GRPC_ADDR = os.getenv("USER_SERVICE_GRPC_ADDR", "localhost:50051")
 USER_SERVICE_TIMEOUT = float(os.getenv("USER_SERVICE_TIMEOUT", "3"))
 
-# Redis sert de bus d'événements. Dans Docker Compose et Kubernetes : redis://redis:6379/0
+# Redis transporte les événements (Streams). Dans Docker Compose et Kubernetes : redis://redis:6379/0
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+EVENT_STREAM = "reservation-events"  # publié par ce service, lu par notification-service
+EVENT_SOURCE_STREAM = "user-events"  # publié par user-service, lu par ce service
+CONSUMER_GROUP = "parking-service"
+RECONNECT_DELAY = float(os.getenv("RECONNECT_DELAY", "2"))
+BLOCK_MS = 1000  # attente maximale d'un nouvel événement
+CLAIM_IDLE_MS = int(os.getenv("CLAIM_IDLE_MS", "30000"))  # délai avant de reprendre l'événement d'un pod arrêté
+
+# Boîte d'envoi des événements : attente entre deux vérifications, et après un échec
+OUTBOX_POLL_DELAY = float(os.getenv("OUTBOX_POLL_DELAY", "1"))
+OUTBOX_RETRY_DELAY = float(os.getenv("OUTBOX_RETRY_DELAY", "2"))
 
 # Base PostgreSQL de ce service. Dans Docker Compose et Kubernetes : parking-db:5432
 DATABASE_URL = os.getenv(

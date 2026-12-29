@@ -8,6 +8,7 @@ from src.db import Session, paginate
 from src.errors import ConflictError, NotFoundError
 from src.models import UserRow
 from src.schemas import User, UserIn, UserUpdate
+from src.services import outbox
 
 # L'unicité de l'email est garantie par la base, même avec des requêtes simultanées.
 EMAIL_TAKEN = "Email déjà utilisé"
@@ -53,7 +54,11 @@ def update_user(user_id: int, data: UserUpdate) -> User:
 
 
 def delete_user(user_id: int) -> None:
-    """Supprime l'utilisateur ; la base supprime aussi ses véhicules (ON DELETE CASCADE)."""
+    """Supprime l'utilisateur ; la base supprime aussi ses véhicules (ON DELETE CASCADE).
+
+    L'événement prévient le service Parkings, qui annule ses réservations.
+    """
     with Session.begin() as db:
         if db.execute(delete(UserRow).where(UserRow.id == user_id)).rowcount == 0:
             raise NotFoundError("Utilisateur introuvable")
+        outbox.add_event(db, "user.deleted", {"user_id": user_id})

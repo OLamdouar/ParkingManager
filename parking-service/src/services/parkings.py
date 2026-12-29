@@ -6,16 +6,27 @@ from sqlalchemy.orm import Session as DbSession
 
 from src.db import Session, paginate
 from src.errors import NotFoundError
-from src.models import ParkingRow, SpotRow
+from src.models import ParkingRow, ReservationRow, SpotRow
 from src.schemas import (
     Availability,
     Parking,
     ParkingIn,
     ParkingUpdate,
+    Reservation,
     SpotCount,
     SpotStatus,
     VehicleType,
 )
+from src.services import outbox
+
+RESERVATION_CREATED = "reservation.created"
+RESERVATION_CANCELLED = "reservation.cancelled"
+
+
+def reservation_event(reservation: Reservation, parking_name: str, **extra) -> dict:
+    """Contenu complet : le destinataire n'a pas besoin de rappeler ce service."""
+    data = reservation.model_dump(mode="json")
+    return {"reservation_id": data.pop("id"), "parking_name": parking_name, **data, **extra}
 
 
 def find_parking(db: DbSession, parking_id: int, lock: bool = False) -> ParkingRow:
@@ -67,11 +78,27 @@ def update_parking(parking_id: int, data: ParkingUpdate) -> Parking:
 
 
 def delete_parking(parking_id: int) -> None:
-    """Supprime le parking ; la base supprime aussi ses places et réservations (CASCADE)."""
+    """Supprime le parking ; la base supprime aussi ses places et réservations (CASCADE).
+
+    Les personnes qui avaient une réservation sont prévenues par un événement.
+    """
     with Session.begin() as db:
-        result = db.execute(delete(ParkingRow).where(ParkingRow.id == parking_id))
-        if result.rowcount == 0:
+        # Verrou exclusif : aucune réservation ne peut s'ajouter pendant la suppression
+        parking = db.get(ParkingRow, parking_id, with_for_update=True)
+        if parking is None:
             raise NotFoundError("Parking introuvable")
+        rows = db.scalars(
+            select(ReservationRow)
+            .where(ReservationRow.parking_id == parking_id)
+            .order_by(ReservationRow.id)
+        )
+        for row in rows:
+            data = reservation_event(
+                Reservation.model_validate(row), parking.name, reason="parking_deleted"
+            )
+            outbox.add_event(db, RESERVATION_CANCELLED, data)
+        db.flush()
+        db.execute(delete(ParkingRow).where(ParkingRow.id == parking_id))
 
 
 def get_availability(parking_id: int) -> Availability:

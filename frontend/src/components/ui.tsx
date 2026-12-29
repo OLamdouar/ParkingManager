@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { VehicleType } from '../api'
+import { ApiError, type VehicleType } from '../api'
 
 export const VEHICLE_LABEL: Record<VehicleType, string> = { car: 'Voiture', motorcycle: 'Moto' }
 
@@ -11,10 +11,14 @@ export const Plate = ({ children }: { children: string }) => (
   </span>
 )
 
+/** Ce qui s'est passé, et que faire. */
+export const errorText = (error: Error) =>
+  error instanceof ApiError ? `${error.message} ${error.advice}` : error.message
+
 export function ErrorNotice({ error, retry }: { error: Error; retry?: () => void }) {
   return (
     <div className="notice notice-error" role="alert">
-      <p>{error.message}</p>
+      <p>{errorText(error)}</p>
       {retry && (
         <button type="button" className="button button-quiet" onClick={retry}>
           Réessayer
@@ -85,6 +89,7 @@ export function Confirm({
   children,
   action,
   pending,
+  error,
   onConfirm,
   onClose,
 }: {
@@ -92,12 +97,14 @@ export function Confirm({
   children: ReactNode
   action: string
   pending: boolean
+  error: Error | null
   onConfirm: () => void
   onClose: () => void
 }) {
   return (
     <Dialog title={title} onClose={onClose}>
       <p>{children}</p>
+      {error && <ErrorNotice error={error} />}
       <div className="actions">
         <button type="button" className="button button-danger" disabled={pending} onClick={onConfirm}>
           {action}

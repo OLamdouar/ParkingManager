@@ -56,7 +56,7 @@ spec:
             # Service Utilisateurs, appelé en gRPC (DNS interne de Kubernetes)
             - name: USER_SERVICE_GRPC_ADDR
               value: "user-service:50051"
-            # Redis : bus d'événements (reservation.created / reservation.cancelled)
+            # Redis : événements entre les services
             - name: REDIS_URL
               value: "redis://redis:6379/0"
           startupProbe:
@@ -65,12 +65,13 @@ spec:
               port: 8000
             periodSeconds: 2
             failureThreshold: 60
+          # Base injoignable : le pod ne reçoit plus de requêtes, mais il n'est pas redémarré
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: 8000
             periodSeconds: 5
-            timeoutSeconds: 3
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /health

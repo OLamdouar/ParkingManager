@@ -8,7 +8,8 @@ Il gère les parkings, leurs places et la disponibilité par type de véhicule.
 
 | Méthode | Route | Description |
 |---|---|---|
-| GET | `/health` | Health check (Docker / Kubernetes) |
+| GET | `/health` | Le service est démarré |
+| GET | `/ready` | Le service et sa base répondent |
 | POST | `/parkings` | Créer un parking (génère ses places) |
 | GET | `/parkings` | Lister les parkings |
 | GET | `/parkings/{id}` | Détail d'un parking |
@@ -18,7 +19,7 @@ Il gère les parkings, leurs places et la disponibilité par type de véhicule.
 | GET | `/parkings/{id}/availability` | Places libres / totales par type de véhicule |
 | GET | `/spots/{id}` | Détail d'une place |
 | PATCH | `/spots/{id}` | Changer le statut d'une place (`free`, `occupied`, `reserved`) ; 409 si on libère une place réservée |
-| POST | `/parkings/{id}/reservations` | Réserver une place |
+| POST | `/parkings/{id}/reservations` | Réserver une place (en-tête `Idempotency-Key` facultatif : la demande peut être répétée sans risque) |
 | GET | `/parkings/{id}/reservations` | Lister les réservations d'un parking |
 | GET | `/reservations` | Lister les réservations (filtre `user_id`) |
 | GET | `/reservations/{id}` | Détail d'une réservation |

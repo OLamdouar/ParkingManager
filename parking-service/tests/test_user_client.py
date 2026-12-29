@@ -24,6 +24,10 @@ class FakeUserService(user_pb2_grpc.UserServiceServicer):
             context.abort(grpc.StatusCode.CANCELLED, "arrêt")
         if request.user_id == 500:
             context.abort(grpc.StatusCode.INTERNAL, "boom")
+        if request.user_id == 503:  # indisponible deux fois, puis répond
+            self.failures = getattr(self, "failures", 0) + 1
+            if self.failures <= 2:
+                context.abort(grpc.StatusCode.UNAVAILABLE, "base arrêtée")
         if request.user_id == 504:
             time.sleep(1)
         vehicle_type = 99 if request.user_id == 99 else user_pb2.VEHICLE_TYPE_MOTORCYCLE
@@ -83,6 +87,11 @@ def test_reservation_uses_the_vehicle_returned_by_grpc(user_service):
 )
 def test_grpc_errors_become_http_errors(user_service, user_id, expected):
     assert reserve(user_id).status_code == expected
+
+
+def test_unavailable_service_is_retried(user_service, monkeypatch):
+    monkeypatch.setattr(config, "USER_SERVICE_TIMEOUT", 3)
+    assert reserve(503).status_code == 201
 
 
 def test_service_down_returns_503_then_recovers(user_service):

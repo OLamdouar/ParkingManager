@@ -37,7 +37,9 @@ flowchart LR
     G -->|REST| N[notification-service]
     P -->|gRPC| U
     P -->|events| R[(Redis)]
+    U -->|events| R
     R -->|events| N
+    R -->|events| P
     U --> UD[(user-db)]
     P --> PD[(parking-db)]
     N --> ND[(notification-db)]
@@ -53,6 +55,11 @@ flowchart LR
 the vehicle belongs to the user and what type it is. It cannot continue without the answer, so it asks
 `user-service` directly over **gRPC**. The notification is only a consequence of the reservation: nobody
 has to wait for it, so it travels as an **event** through Redis.
+
+**No event is lost.** The event is saved in the database in the same transaction as the change it announces,
+then sent to Redis Streams, which keeps it on disk until the receiving service confirms it. I tested this by
+killing each component in turn (services, databases and Redis) while making reservations: every expected
+notification arrived exactly once.
 
 **One database per service.** No service reads another service's database. If one database stops, the
 other services keep working.

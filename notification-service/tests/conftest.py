@@ -4,9 +4,11 @@ Ils ont leur propre base (suffixe _test), donc les données de développement
 ne sont jamais touchées.
 """
 import os
+import uuid
 
 import psycopg
 import pytest
+import redis
 from psycopg import sql
 from sqlalchemy import make_url, text
 
@@ -41,3 +43,22 @@ def empty_tables(database):
     tables = ", ".join(Base.metadata.tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def redis_server(monkeypatch):
+    """Vrai Redis : docker compose up -d redis. Chaque test a son propre stream, effacé à la fin."""
+    from src import config
+
+    url = os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:6379/0")
+
+    def connect():
+        return redis.Redis.from_url(url, decode_responses=True, socket_timeout=5)
+
+    stream = f"test-{uuid.uuid4()}"
+    monkeypatch.setattr(config, "EVENT_SOURCE_STREAM", stream)
+    monkeypatch.setattr(config, "RECONNECT_DELAY", 0.05)
+    monkeypatch.setattr(config, "BLOCK_MS", 50)
+    connect().ping()
+    yield connect
+    connect().delete(stream)

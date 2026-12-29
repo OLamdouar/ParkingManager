@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, ApiError, type Parking, type Spot } from '../api'
+import { api, ApiError, newRequestKey, type Parking, type Spot } from '../api'
 import { LotMap } from '../components/LotMap'
 import { Confirm, Empty, ErrorNotice, Loading, Plate } from '../components/ui'
-import { useAction, useReservations, useVehicles } from '../queries'
+import { every, useAction, useReservations, useVehicles } from '../queries'
+import { isTemporary } from '../retry'
 import { useSession } from '../session'
 
 export function ParkingDetail() {
@@ -16,12 +17,15 @@ export function ParkingDetail() {
   const spots = useQuery({
     queryKey: ['spots', id],
     queryFn: () => api.spots(id),
-    refetchInterval: 5_000,
+    refetchInterval: every(5_000),
   })
   const reservations = useReservations(userId)
   const toggle = useAction(
     (spot: Spot) => api.setSpotStatus(spot.id, spot.status === 'free' ? 'occupied' : 'free'),
-    { success: (s) => `Place ${s.number} ${s.status === 'free' ? 'libre' : 'occupée'}` },
+    {
+      success: (s) => `Place ${s.number} ${s.status === 'free' ? 'libre' : 'occupée'}`,
+      failure: 'Place non modifiée',
+    },
   )
 
   if (parking.error instanceof ApiError && [404, 422].includes(parking.error.status))
@@ -101,10 +105,19 @@ function Reserve({ parking, spots }: { parking: Parking; spots: Spot[] }) {
   const vehicles = useVehicles(userId)
   const reservations = useReservations(userId)
   const [picked, setPicked] = useState<number | null>(null)
-  const reserve = useAction((vehicleId: number) => api.reserve(parking.id, userId!, vehicleId), {
-    success: (r) => `Place ${r.spot_number} réservée`,
-    inlineError: true,
-  })
+  // La même demande garde sa clé tant que son résultat est inconnu : si la première a abouti
+  // sans que la réponse arrive, la suivante renvoie la même réservation.
+  const request = useRef<{ vehicleId: number; key: string } | null>(null)
+  const reserve = useAction(
+    (r: { vehicleId: number; key: string }) =>
+      api.reserve(parking.id, userId!, r.vehicleId, r.key),
+    { success: (r) => `Place ${r.spot_number} réservée`, repeatable: true },
+  )
+  function submit(vehicleId: number) {
+    const sameRequest = request.current?.vehicleId === vehicleId && isTemporary(reserve.error)
+    if (!sameRequest) request.current = { vehicleId, key: newRequestKey() }
+    reserve.mutate(request.current!)
+  }
 
   if (userId === null)
     return (
@@ -116,7 +129,10 @@ function Reserve({ parking, spots }: { parking: Parking; spots: Spot[] }) {
         </Link>
       </>
     )
-  if (vehicles.error) return <ErrorNotice error={vehicles.error} retry={vehicles.refetch} />
+  if (vehicles.error && !vehicles.data)
+    return <ErrorNotice error={vehicles.error} retry={vehicles.refetch} />
+  if (reservations.error && !reservations.data)
+    return <ErrorNotice error={reservations.error} retry={reservations.refetch} />
   if (!vehicles.data || !reservations.data) return <Loading />
   if (vehicles.data.length === 0)
     return (
@@ -148,7 +164,7 @@ function Reserve({ parking, spots }: { parking: Parking; spots: Spot[] }) {
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        if (selected) reserve.mutate(selected.vehicle.id)
+        if (selected) submit(selected.vehicle.id)
       }}
     >
       <h2>Réserver une place</h2>
@@ -170,7 +186,11 @@ function Reserve({ parking, spots }: { parking: Parking; spots: Spot[] }) {
       </fieldset>
       {reserve.error && <ErrorNotice error={reserve.error} />}
       <button className="button button-wide" disabled={!selected || reserve.isPending}>
-        {reserve.isPending ? 'Réservation…' : 'Réserver une place'}
+        {!reserve.isPending
+          ? 'Réserver une place'
+          : reserve.failureCount > 0
+            ? 'Nouvelle tentative…'
+            : 'Réservation…'}
       </button>
       {options.some((o) => o.blocked?.includes('réservé')) && (
         <Link to="/reservations">Voir mes réservations</Link>
@@ -184,7 +204,7 @@ function Manage({ parking }: { parking: Parking }) {
   const [deleting, setDeleting] = useState(false)
   const update = useAction(
     (data: Pick<Parking, 'name' | 'address'>) => api.updateParking(parking.id, data),
-    { success: 'Parking enregistré', inlineError: true },
+    { success: 'Parking enregistré' },
   )
   const remove = useAction(() => api.deleteParking(parking.id), {
     success: `Parking ${parking.name} supprimé`,
@@ -224,10 +244,12 @@ function Manage({ parking }: { parking: Parking }) {
           title={`Supprimer ${parking.name} ?`}
           action="Supprimer ce parking"
           pending={remove.isPending}
+          error={remove.error}
           onConfirm={() => remove.mutate(undefined)}
           onClose={() => setDeleting(false)}
         >
-          Ses places et toutes ses réservations en cours seront aussi supprimées.
+          Ses places seront supprimées et ses réservations en cours annulées. Les personnes concernées
+          recevront une notification.
         </Confirm>
       )}
     </>
