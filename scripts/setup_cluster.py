@@ -2,7 +2,7 @@
 
     python scripts/setup_cluster.py
 
-  1. installe Istio (gateway HTTPS, mTLS) et l'application des NetworkPolicy ;
+  1. installe Istio (gateway HTTPS, mTLS), l'application des NetworkPolicy et les mesures pour l'autoscaling ;
   2. crée un mot de passe aléatoire pour chaque base et pour Redis : aucun n'est dans Git ;
   3. crée un certificat HTTPS auto-signé pour localhost.
 
@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ADDONS = ROOT / "k8s" / "addons"
-NAMESPACE = "parking-manager"
+NAMESPACE = "parking-manager"  # load-tests/run.py le remplace par celui des tests
 ISTIO_VERSION = "1.32.2"
 DATABASES = {  # secret -> utilisateur et nom de la base
     "user-db": ("user_service", "users"),
@@ -43,20 +43,20 @@ def ensure_namespace(name):
         kubectl("create", "namespace", name)
 
 
-def write_secret(name, data, namespace=NAMESPACE, kind="Opaque", action="create"):
+def write_secret(name, data, namespace=None, kind="Opaque", action="create"):
     """Le contenu passe par l'entrée standard : il n'apparaît pas dans la liste des processus."""
     body = {
         "apiVersion": "v1",
         "kind": "Secret",
-        "metadata": {"name": name, "namespace": namespace},
+        "metadata": {"name": name, "namespace": namespace or NAMESPACE},
         "type": kind,
         "stringData": data,
     }
     kubectl(action, "-f", "-", stdin=json.dumps(body))
 
 
-def read_secret(name, namespace=NAMESPACE):
-    raw = kubectl("-n", namespace, "get", "secret", name, "-o", "json", check=False)
+def read_secret(name, namespace=None):
+    raw = kubectl("-n", namespace or NAMESPACE, "get", "secret", name, "-o", "json", check=False)
     if raw is None:
         return None
     data = json.loads(raw).get("data", {})
@@ -73,10 +73,12 @@ def install_addons():
     )
     kubectl("apply", "--server-side", "--force-conflicts", "-f", "-", stdin=manifest)
     kubectl("apply", "-f", str(ADDONS / "network-policies.yaml"))
+    kubectl("apply", "-f", str(ADDONS / "metrics-server.yaml"))
     for namespace, target in (
         ("istio-system", "deployment/istiod"),
         ("istio-system", "deployment/istio-ingressgateway"),
         ("kube-system", "daemonset/kube-network-policies"),
+        ("kube-system", "deployment/metrics-server"),
     ):
         kubectl("-n", namespace, "rollout", "status", target, "--timeout=180s")
         print(f"  {target} prêt", flush=True)

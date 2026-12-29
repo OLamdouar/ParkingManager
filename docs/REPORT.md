@@ -87,6 +87,7 @@ The full description (routes, tables, events, failures) is in [ARCHITECTURE.md](
 `kubectl apply -k k8s` deploys everything in its own namespace.
 
 - The stateless services run 2 pods each and are updated one pod at a time.
+- They are autoscaled on processor use: `parking-service` from 2 to 6 pods, the two others from 2 to 4.
 - Each database is a StatefulSet with a persistent volume.
 - Probes restart a blocked pod and keep traffic away from a pod that is not ready.
 

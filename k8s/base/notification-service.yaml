@@ -6,7 +6,7 @@ metadata:
     app: notification-service
 spec:
   # Les pods forment un groupe de consommateurs Redis : chaque événement est traité par un seul pod
-  replicas: 2
+  # Pas de `replicas` : le nombre de pods est géré par k8s/autoscaling
   selector:
     matchLabels:
       app: notification-service
@@ -102,10 +102,12 @@ spec:
                 seconds: 5
           resources:
             requests:
-              cpu: 50m
+              # L'autoscaling mesure l'utilisation par rapport à cette valeur
+              cpu: 250m
               memory: 96Mi
             limits:
-              cpu: 500m
+              # Un processus Python utilise environ un cœur au maximum
+              cpu: "1"
               memory: 256Mi
 ---
 apiVersion: v1

@@ -1,0 +1,7 @@
+# Étape B : l'application complète, avec un nombre de pods fixe (choisi par run.py)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: parking-load
+resources:
+  - ../../../k8s/base
+  - ../../../k8s/istio
