@@ -1,0 +1,157 @@
+# Connexions autorisées entre les services, selon leur identité (compte de service, prouvé par mTLS).
+# Un pod qui n'a pas la bonne identité est refusé, même s'il est dans le cluster.
+# Sans règle : tout est refusé.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-all
+spec: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: frontend
+spec:
+  selector:
+    matchLabels:
+      app: frontend
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: [cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account]
+      to:
+        - operation:
+            ports: ["8080"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: user-service
+spec:
+  selector:
+    matchLabels:
+      app: user-service
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: [cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account]
+      to:
+        - operation:
+            ports: ["8001"]
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/parking-manager/sa/parking-service
+      to:
+        - operation:
+            ports: ["50051"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: parking-service
+spec:
+  selector:
+    matchLabels:
+      app: parking-service
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: [cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account]
+      to:
+        - operation:
+            ports: ["8000"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: notification-service
+spec:
+  selector:
+    matchLabels:
+      app: notification-service
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: [cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account]
+      to:
+        - operation:
+            ports: ["8002"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: user-db
+spec:
+  selector:
+    matchLabels:
+      app: user-db
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/parking-manager/sa/user-service
+      to:
+        - operation:
+            ports: ["5432"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: parking-db
+spec:
+  selector:
+    matchLabels:
+      app: parking-db
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/parking-manager/sa/parking-service
+      to:
+        - operation:
+            ports: ["5432"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: notification-db
+spec:
+  selector:
+    matchLabels:
+      app: notification-db
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/parking-manager/sa/notification-service
+      to:
+        - operation:
+            ports: ["5432"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: redis
+spec:
+  selector:
+    matchLabels:
+      app: redis
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/parking-manager/sa/user-service
+              - cluster.local/ns/parking-manager/sa/parking-service
+              - cluster.local/ns/parking-manager/sa/notification-service
+      to:
+        - operation:
+            ports: ["6379"]

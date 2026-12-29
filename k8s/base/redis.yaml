@@ -31,11 +31,37 @@ spec:
       labels:
         app: redis
     spec:
+      serviceAccountName: redis
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: redis
           image: redis:7-alpine
           # Chaque événement est écrit sur le disque avant d'être accepté
-          args: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
+          args:
+            - redis-server
+            - --appendonly
+            - "yes"
+            - --appendfsync
+            - always
+            - --requirepass
+            - $(REDIS_PASSWORD)
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis
+                  key: REDIS_PASSWORD
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
             - name: data
               mountPath: /data
@@ -74,5 +100,6 @@ spec:
   selector:
     app: redis
   ports:
-    - port: 6379
+    - name: tcp-redis
+      port: 6379
       targetPort: 6379

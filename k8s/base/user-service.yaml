@@ -15,11 +15,22 @@ spec:
       labels:
         app: user-service
     spec:
+      serviceAccountName: user-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       # Le service crée ses tables au démarrage : attendre que sa base réponde
       initContainers:
         - name: wait-for-db
           image: postgres:17-alpine
-          command: ["sh", "-c", "until pg_isready -h user-db -t 2; do sleep 1; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          command: ["sh", "-c", "until pg_isready -h user-db -U user_service -t 2; do sleep 1; done"]
           resources:
             requests:
               cpu: 10m
@@ -31,6 +42,11 @@ spec:
         - name: user-service
           image: user-service
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - name: http
               containerPort: 8001
@@ -55,8 +71,13 @@ spec:
             - name: DATABASE_URL
               value: "postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@user-db:5432/$(DB_NAME)"
             # Redis : événements (user.deleted / vehicle.deleted)
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis
+                  key: REDIS_PASSWORD
             - name: REDIS_URL
-              value: "redis://redis:6379/0"
+              value: "redis://:$(REDIS_PASSWORD)@redis:6379/0"
           startupProbe:
             httpGet:
               path: /health

@@ -16,11 +16,22 @@ spec:
       labels:
         app: parking-service
     spec:
+      serviceAccountName: parking-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       # Le service crée ses tables au démarrage : attendre que sa base réponde
       initContainers:
         - name: wait-for-db
           image: postgres:17-alpine
-          command: ["sh", "-c", "until pg_isready -h parking-db -t 2; do sleep 1; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          command: ["sh", "-c", "until pg_isready -h parking-db -U parking_service -t 2; do sleep 1; done"]
           resources:
             requests:
               cpu: 10m
@@ -32,6 +43,11 @@ spec:
         - name: parking-service
           image: parking-service
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - name: http
               containerPort: 8000
@@ -57,8 +73,13 @@ spec:
             - name: USER_SERVICE_GRPC_ADDR
               value: "user-service:50051"
             # Redis : événements entre les services
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis
+                  key: REDIS_PASSWORD
             - name: REDIS_URL
-              value: "redis://redis:6379/0"
+              value: "redis://:$(REDIS_PASSWORD)@redis:6379/0"
           startupProbe:
             httpGet:
               path: /health

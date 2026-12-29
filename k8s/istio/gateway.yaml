@@ -1,0 +1,109 @@
+# Gateway : point d'entrée unique du cluster, en HTTPS.
+# Mêmes règles que gateway/nginx.conf, utilisé par Docker Compose :
+#   /api/...  -> API REST des services (le préfixe /api est retiré)
+#   le reste  -> frontend React, qui répond aussi 404 aux routes /api inconnues
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: parking-manager
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts: ["*"]
+      tls:
+        httpsRedirect: true
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      hosts: ["*"]
+      tls:
+        mode: SIMPLE
+        minProtocolVersion: TLSV1_2
+        # Certificat créé par scripts/setup_cluster.py dans le namespace istio-system
+        credentialName: parking-manager-tls
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: parking-manager
+spec:
+  hosts: ["*"]
+  gateways: [parking-manager]
+  http:
+    - match:
+        - uri:
+            regex: /api/(parkings|spots|reservations)(/.*)?
+      rewrite:
+        uriRegexRewrite:
+          match: ^/api/(.*)$
+          rewrite: /\1
+      route:
+        - destination:
+            host: parking-service
+            port:
+              number: 8000
+      timeout: 10s
+      retries: &retries
+        # Seulement si la requête n'est jamais arrivée au service : la répéter est sans risque
+        attempts: 2
+        retryOn: connect-failure,refused-stream
+    - match:
+        - uri:
+            regex: /api/(users|vehicles)(/.*)?
+      rewrite:
+        uriRegexRewrite:
+          match: ^/api/(.*)$
+          rewrite: /\1
+      route:
+        - destination:
+            host: user-service
+            port:
+              number: 8001
+      timeout: 10s
+      retries: *retries
+    - match:
+        - uri:
+            regex: /api/(notifications)(/.*)?
+      rewrite:
+        uriRegexRewrite:
+          match: ^/api/(.*)$
+          rewrite: /\1
+      route:
+        - destination:
+            host: notification-service
+            port:
+              number: 8002
+      timeout: 10s
+      retries: *retries
+    - route:
+        - destination:
+            host: frontend
+            port:
+              number: 80
+          headers:
+            response:
+              set:
+                # Le navigateur ne charge que des fichiers de l'application
+                content-security-policy: >-
+                  default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+                  frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+                x-content-type-options: nosniff
+                referrer-policy: same-origin
+---
+# Service injoignable : répondre vite une erreur au lieu de faire attendre l'utilisateur
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: connect-timeout
+spec:
+  host: "*.parking-manager.svc.cluster.local"
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        connectTimeout: 2s
