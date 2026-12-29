@@ -30,7 +30,7 @@ behind a single gateway.
 
 ```mermaid
 flowchart LR
-    B[Browser] -->|HTTP| G[Gateway]
+    B[Browser] -->|HTTPS| G[Gateway]
     G --> F[frontend]
     G -->|REST| U[user-service]
     G -->|REST| P[parking-service]
@@ -75,11 +75,12 @@ The full description (routes, tables, events, failures) is in [ARCHITECTURE.md](
 | Step | Where to find it |
 |---|---|
 | One service, Dockerfile, Kubernetes deployment and service | each service's `Dockerfile`, `k8s/` |
-| Gateway | `k8s/ingress.yaml` on Kubernetes, `gateway/nginx.conf` in development |
+| Gateway | Istio, `k8s/istio/gateway.yaml` on Kubernetes, `gateway/nginx.conf` in development |
 | Second service, called over RPC | gRPC contract in `proto/user.proto` |
 | Third service, connected by events | `notification-service`, events through Redis |
 | Database | one PostgreSQL per service, each on its own persistent volume |
 | Front end | `frontend/`, React and TypeScript |
+| Security: RBAC, network policies, mTLS | `k8s/base/`, `k8s/istio/`, see [section 5](#5-security) |
 
 ## 4. Kubernetes
 
@@ -89,13 +90,32 @@ The full description (routes, tables, events, failures) is in [ARCHITECTURE.md](
 - Each database is a StatefulSet with a persistent volume.
 - Probes restart a blocked pod and keep traffic away from a pod that is not ready.
 
-## 5. Tests and continuous integration
+## 5. Security
+
+Only the connections the application needs are allowed. For example, `parking-service` can reach its own
+database, Redis and the gRPC port of `user-service`, and nothing else.
+
+- **HTTPS** at the gateway, with a self-signed certificate because the application runs on my machine.
+- **mTLS** between all the pods, through Istio: traffic is encrypted and each side proves its identity.
+- **Two independent checks of each connection**: network policies (which pod, which port) and Istio
+  authorization rules (which identity).
+- **RBAC**: the services have no right on Kubernetes. A `viewer` role can only read, a `deployer` role can only
+  update the application, and neither can read the secrets.
+- **Random passwords** created in the cluster, never stored in Git.
+- **Containers** without root, without privileges and with a read-only disk.
+
+I verified it on the running cluster with a script of 50 checks. Temporary pods imitate `parking-service` with
+one protection missing at a time (no authorized label, no encryption, wrong identity): all their connections
+are refused, while the real identity reaches exactly its three destinations. Docker Desktop ignores network
+policies by default, which I only found by testing them, so the project installs the component that applies them.
+
+## 6. Tests and continuous integration
 
 The Python tests run against a real PostgreSQL. They cover the routes, the gRPC errors, the events and the
 simultaneous reservations. GitHub Actions runs them on every pull request, with the frontend tests, a check
-of the Kubernetes files and the build of the images.
+of the Kubernetes files, the build of the images, and a scan of both for known security flaws.
 
-## 6. How to run it
+## 7. How to run it
 
 With Docker Compose, then open <http://localhost:8080>:
 

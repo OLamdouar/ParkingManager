@@ -11,7 +11,8 @@ cancel the reservation, and read a notification about each of those two events.
 6. [Database schemas](#6-database-schemas)
 7. [When something is down](#7-when-something-is-down)
 8. [Errors, time limits and retries](#8-errors-time-limits-and-retries)
-9. [Known limits](#9-known-limits)
+9. [Security](#9-security)
+10. [Known limits](#10-known-limits)
 
 ## 1. The services
 
@@ -48,8 +49,8 @@ flowchart LR
     N --> ND[(notification-db)]
 ```
 
-On Kubernetes, an Ingress replaces the gateway and applies the same `/api` rules. The three services and
-the frontend run 2 pods each.
+On Kubernetes, an Istio gateway replaces the nginx gateway, in HTTPS, with the same `/api` rules. The three
+services and the frontend run 2 pods each. See [Security](#9-security).
 
 ## 2. How the services talk to each other
 
@@ -512,7 +513,7 @@ call, and reservations thanks to their key. Errors 4xx are never retried, since 
 | Where | Time limit | Automatic retry |
 |---|---|---|
 | Browser → gateway | Reads 5 seconds, writes 10 seconds | Reads and reservations: twice, after 0.5 then 1 second. Other writes: no, a "Réessayer" button instead |
-| Gateway → service | 2 seconds to connect | Docker Compose: no. Kubernetes: the Ingress tries another pod for reads (its default setting) |
+| Gateway → service | 2 seconds to connect | Docker Compose: no. Kubernetes: twice, only if the request never reached the service |
 | `parking-service` → `user-service` (gRPC) | 3 seconds for all the attempts | Up to 4 attempts, from 0.2 to 1 second apart |
 | Outbox → Redis | 1 second to connect, 2 seconds to answer | Yes, every 2 seconds, without limit |
 | Listener → Redis | 2 seconds to connect | Yes, every 2 seconds, without limit |
@@ -527,7 +528,52 @@ In the interface:
 - A banner shows that a new attempt is in progress, or that the data on screen could not be refreshed.
 - Several toasts can be visible at once.
 
-## 9. Known limits
+## 9. Security
+
+This section is about Kubernetes. Docker Compose is a development setup, with HTTP and simple passwords.
+
+```mermaid
+flowchart LR
+    B[Browser] -->|HTTPS| G[Istio gateway]
+    G -->|mTLS| F[frontend]
+    G -->|mTLS| U[user-service]
+    G -->|mTLS| P[parking-service]
+    G -->|mTLS| N[notification-service]
+    P -->|"mTLS, port 50051"| U
+    U -->|mTLS| UD[(user-db)]
+    P -->|mTLS| PD[(parking-db)]
+    N -->|mTLS| ND[(notification-db)]
+    U & P & N -->|mTLS| R[(redis)]
+```
+
+These arrows are the only connections allowed. Each one is checked twice, by two independent systems:
+
+| Layer | Question it answers | If the answer is no |
+|---|---|---|
+| NetworkPolicy | Does this pod have the right to reach this port? | The connection never arrives |
+| mTLS (Istio) | Is it encrypted, and does the caller have a certificate from this cluster? | Refused |
+| AuthorizationPolicy (Istio) | Is this identity, a Kubernetes service account, allowed here? | Refused |
+| Password | Does it know the password of this database, or of Redis? | Refused |
+
+So taking over one service does not open the databases of the others.
+
+- **Istio** adds a small proxy to each pod. The application code does not change: the proxies encrypt, check
+  the identities and renew the certificates. It uses about 470 MiB of memory in total on this cluster.
+- **Docker Desktop ignores network policies.** `k8s/addons/network-policies.yaml` installs the Kubernetes
+  project's `kube-network-policies`, which applies them.
+- **Secrets**: `scripts/setup_cluster.py` creates a random password for each database and for Redis directly
+  in the cluster. None is in Git.
+- **RBAC**: each component has its own service account, without any right on Kubernetes. Two roles exist for
+  people and tools: `viewer` reads the state and the logs, `deployer` updates the four deployments. Neither
+  can read the secrets.
+- **Containers**: no root user, no privileges, read-only disk. Trivy scans the images and the Kubernetes files
+  on every pull request.
+
+[`scripts/security_test.py`](../scripts/security_test.py) checks all this on the running cluster. Temporary pods
+try every connection, with one protection missing at a time: a stranger, a pod with the right label but no
+encryption, and one with encryption but the wrong identity.
+
+## 10. Known limits
 
 - **A reservation made at the very moment its user is deleted can survive.** If the deletion happens between the
   gRPC check and the end of the reservation, a few milliseconds, the event can be processed too early.
@@ -535,4 +581,7 @@ In the interface:
   visible for a moment.
 - **There is no login.** Anyone can read or cancel any reservation. Choosing a profile in the frontend is
   not a secure login.
-- **The cluster is not secured yet:** no HTTPS, RBAC or network policies, and development passwords.
+- **The HTTPS certificate is self-signed**, so browsers show a warning. A public domain would get a real one.
+- **Secrets are not encrypted inside the cluster's own storage.** RBAC prevents reading them, but an
+  administrator of the machine can.
+- **The three services share one Redis password**, and outgoing connections to the internet are not filtered.
