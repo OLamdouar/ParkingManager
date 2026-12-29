@@ -3,7 +3,8 @@
 import { sleep } from 'k6'
 import * as app from './common.js'
 
-const PEAK = Number(__ENV.PEAK || (app.SMOKE ? 15 : 150)) // nouvelles personnes par seconde
+const PEAK = Number(__ENV.PEAK || (app.SMOKE ? 15 : 60)) // nouvelles personnes par seconde
+const HOLD = __ENV.HOLD || (app.SMOKE ? '10s' : '2m') // durée du pic
 
 export const handleSummary = app.handleSummary
 export const options = {
@@ -19,12 +20,12 @@ export const options = {
         ? [
             { target: 5, duration: '3s' },
             { target: PEAK, duration: '2s' },
-            { target: PEAK, duration: '10s' },
+            { target: PEAK, duration: HOLD },
           ]
         : [
             { target: 5, duration: '30s' }, // calme
             { target: PEAK, duration: '10s' }, // mise en vente
-            { target: PEAK, duration: '2m' },
+            { target: PEAK, duration: HOLD },
             { target: 5, duration: '20s' },
             { target: 5, duration: '1m' }, // retour au calme
           ],

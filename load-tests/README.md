@@ -13,8 +13,8 @@ Une question par étape, avec toujours les mêmes scénarios et les mêmes donn�
 | | `normal` | `stadium` |
 |---|---|---|
 | Situation | Journée ordinaire : une place près du travail, puis une autre le soir | Les billets d'un match sont mis en vente : tout le monde cherche une place près du stade |
-| Charge | 10 personnes par seconde pendant 4 minutes | 5 par seconde, puis 150 en 10 secondes, pendant 2 minutes, puis retour au calme |
-| Parkings | 46 parkings de 40 places | 4 parkings de 300 places, pour environ 20 000 personnes |
+| Charge | 4 personnes par seconde pendant 4 minutes | 5 par seconde, puis 60 en 10 secondes, pendant 2 minutes, puis retour au calme |
+| Parkings | 46 parkings de 40 places | 4 parkings de 300 places, pour environ 8 500 personnes |
 | Chaque personne | Liste, places libres, plan, réservation, annulation, deux fois | Liste, places libres des 4 parkings, plan, réservation ; recommence si c'est complet |
 
 Les personnes arrivent au même rythme même si l'application ralentit, comme dans la réalité. Si k6 n'a plus
@@ -37,7 +37,9 @@ python -X utf8 load-tests/run.py --session nuit-1
 - Chaque test : déployer, remettre les données à zéro, échauffement, mesure, vérification des réservations.
 - Les données normales ne sont jamais touchées : tout est dans le namespace `parking-load` et dans le projet
   Docker `parking-load`. **Leurs bases sont vidées avant chaque test.**
-- `PEAK=300` (variable d'environnement) change la hauteur du pic du scénario `stadium`.
+- Le pic du scénario `stadium` se règle avec deux variables d'environnement : `PEAK=100` (personnes par
+  seconde) et `HOLD=90s` (durée). À régler avant la nuit, sur la machine libre : le pic doit saturer `B1`, et
+  presque convenir à `C`. Garder ensuite la même valeur pour toute la session.
 
 ## Résultats
 
