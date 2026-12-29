@@ -1,13 +1,8 @@
 from fastapi.testclient import TestClient
 
-from app.main import app, users, vehicles
+from src.main import app
 
 client = TestClient(app)
-
-
-def setup_function():
-    users.clear()
-    vehicles.clear()
 
 
 def make_user(name="Omar", email="omar@example.com"):
@@ -65,9 +60,11 @@ def test_vehicle_for_unknown_user_returns_404():
 
 def test_delete_user_removes_vehicles():
     uid = make_user().json()["id"]
-    client.post(f"/users/{uid}/vehicles", json={"plate": "AB-123-CD", "vehicle_type": "car"})
+    vid = client.post(
+        f"/users/{uid}/vehicles", json={"plate": "AB-123-CD", "vehicle_type": "car"}
+    ).json()["id"]
     assert client.delete(f"/users/{uid}").status_code == 204
-    assert len(vehicles) == 0
+    assert client.get(f"/vehicles/{vid}").status_code == 404
 
 
 def test_delete_vehicle():
@@ -77,3 +74,42 @@ def test_delete_vehicle():
     ).json()["id"]
     assert client.delete(f"/vehicles/{vid}").status_code == 204
     assert client.delete(f"/vehicles/{vid}").status_code == 404
+
+
+def test_update_user_changes_only_given_fields():
+    uid = make_user().json()["id"]
+    r = client.patch(f"/users/{uid}", json={"name": "Omar L."})
+    assert r.status_code == 200
+    assert r.json() == {"id": uid, "name": "Omar L.", "email": "omar@example.com"}
+    assert client.get(f"/users/{uid}").json()["name"] == "Omar L."
+
+
+def test_update_user_validation_and_conflicts():
+    uid = make_user().json()["id"]
+    make_user(name="Lina", email="lina@example.com")
+    assert client.patch(f"/users/{uid}", json={"email": "LINA@example.com"}).status_code == 409
+    assert client.patch(f"/users/{uid}", json={"email": "omar@example.com"}).status_code == 200
+    assert client.patch(f"/users/{uid}", json={"email": "invalide"}).status_code == 422
+    assert client.patch(f"/users/{uid}", json={"name": None}).status_code == 422
+    assert client.patch("/users/999", json={"name": "X"}).status_code == 404
+
+
+def test_get_vehicle():
+    uid = make_user().json()["id"]
+    vehicle = client.post(
+        f"/users/{uid}/vehicles", json={"plate": "AB-123-CD", "vehicle_type": "car"}
+    ).json()
+    assert client.get(f"/vehicles/{vehicle['id']}").json() == vehicle
+    assert client.get("/vehicles/999").status_code == 404
+
+
+def test_list_users_pagination():
+    ids = [make_user(email=f"u{i}@example.com").json()["id"] for i in range(4)]
+    page = client.get("/users", params={"limit": 2, "offset": 1}).json()
+    assert [u["id"] for u in page] == ids[1:3]
+    assert len(client.get("/users").json()) == 4
+    assert client.get("/users", params={"limit": 0}).status_code == 422
+
+
+def test_id_too_large_for_the_database_returns_422():
+    assert client.get("/users/99999999999999").status_code == 422

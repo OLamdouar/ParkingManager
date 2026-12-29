@@ -1,12 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import main
-from app.main import ReservationIn, app, parkings, reservations, spots
+from src.clients import user_client
+from src.errors import NotFoundError, ServiceError
+from src.main import app
+from src.schemas import ReservationIn
+from src.services.reservations import create_reservation
 
 client = TestClient(app)
 
@@ -20,20 +21,14 @@ VEHICLES = {
 }
 
 
-def setup_function():
-    parkings.clear()
-    spots.clear()
-    reservations.clear()
-
-
 @pytest.fixture
 def fake_user_service(monkeypatch):
     def fake(user_id):
         if user_id not in VEHICLES:
-            raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+            raise NotFoundError("Utilisateur introuvable")
         return VEHICLES[user_id]
 
-    monkeypatch.setattr(main, "fetch_user_vehicles", fake)
+    monkeypatch.setattr(user_client, "fetch_user_vehicles", fake)
 
 
 def make_parking(car_spots=2, motorcycle_spots=1):
@@ -133,41 +128,10 @@ def test_delete_parking_removes_its_reservations(fake_user_service):
     assert client.get("/reservations").json() == []
 
 
-def test_user_service_down_returns_503(monkeypatch):
-    def boom(*args, **kwargs):
-        raise httpx.ConnectError("connection refused")
-
-    monkeypatch.setattr(main.httpx, "get", boom)
-    pid = make_parking()
-    r = reserve(pid)
-    assert r.status_code == 503
-    assert "indisponible" in r.json()["detail"]
-
-
-def test_real_http_call_uses_user_service_url(monkeypatch):
-    calls = []
-
-    def fake_get(url, timeout):
-        calls.append(url)
-        return httpx.Response(200, json=VEHICLES[1])
-
-    monkeypatch.setattr(main.httpx, "get", fake_get)
-    monkeypatch.setattr(main, "USER_SERVICE_URL", "http://user-service:8001")
-    pid = make_parking()
-    assert reserve(pid).status_code == 201
-    assert calls == ["http://user-service:8001/users/1/vehicles"]
-
-
-def test_user_service_404_is_propagated(monkeypatch):
-    monkeypatch.setattr(main.httpx, "get", lambda url, timeout: httpx.Response(404))
-    pid = make_parking()
-    assert reserve(pid).status_code == 404
-
-
 def test_concurrent_reservations_never_share_a_spot(monkeypatch):
     """20 utilisateurs réservent en même temps dans un parking de 5 places."""
     monkeypatch.setattr(
-        main,
+        user_client,
         "fetch_user_vehicles",
         lambda user_id: [
             {"id": user_id, "user_id": user_id, "plate": f"P{user_id}", "vehicle_type": "car"}
@@ -177,8 +141,8 @@ def test_concurrent_reservations_never_share_a_spot(monkeypatch):
 
     def attempt(user_id):
         try:
-            return main.create_reservation(pid, ReservationIn(user_id=user_id, vehicle_id=user_id))
-        except HTTPException as exc:
+            return create_reservation(pid, ReservationIn(user_id=user_id, vehicle_id=user_id))
+        except ServiceError as exc:
             return exc.status_code
 
     with ThreadPoolExecutor(max_workers=20) as pool:
@@ -188,3 +152,63 @@ def test_concurrent_reservations_never_share_a_spot(monkeypatch):
     assert len(successes) == 5
     assert results.count(409) == 15
     assert len({r.spot_id for r in successes}) == 5
+
+
+def test_get_reservation(fake_user_service):
+    pid = make_parking()
+    reservation = reserve(pid).json()
+    assert client.get(f"/reservations/{reservation['id']}").json() == reservation
+    assert client.get("/reservations/999999").status_code == 404
+
+
+def test_list_reservations_of_a_parking(fake_user_service):
+    first, second = make_parking(), make_parking()
+    reserve(first, user_id=1, vehicle_id=1)
+    reserve(second, user_id=2, vehicle_id=3)
+    listed = client.get(f"/parkings/{first}/reservations").json()
+    assert [r["vehicle_id"] for r in listed] == [1]
+    assert client.get("/parkings/999999/reservations").status_code == 404
+
+
+def test_reserved_spot_cannot_be_freed_without_cancelling(fake_user_service):
+    pid = make_parking(car_spots=1, motorcycle_spots=0)
+    reservation = reserve(pid).json()
+    spot_url = f"/spots/{reservation['spot_id']}"
+    assert client.patch(spot_url, json={"status": "free"}).status_code == 409
+    assert client.patch(spot_url, json={"status": "occupied"}).status_code == 200
+    assert reserve(pid, user_id=2, vehicle_id=3).status_code == 409
+    client.delete(f"/reservations/{reservation['id']}")
+    assert client.get(spot_url).json()["status"] == "free"
+
+
+def test_concurrent_reservations_of_the_same_vehicle(fake_user_service):
+    """Un même véhicule envoyé 10 fois en même temps n'obtient qu'une place."""
+    pid = make_parking(car_spots=10, motorcycle_spots=0)
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        codes = [r.status_code for r in pool.map(lambda _: reserve(pid), range(10))]
+    assert sorted(codes) == [201] + [409] * 9
+    avail = client.get(f"/parkings/{pid}/availability").json()["availability"]
+    assert avail["car"] == {"total": 10, "free": 9}
+
+
+def test_concurrent_cancellations_and_deletion_do_not_deadlock(monkeypatch):
+    """Annulations, changements de statut et suppression du parking en même temps."""
+    monkeypatch.setattr(
+        user_client,
+        "fetch_user_vehicles",
+        lambda user_id: [
+            {"id": user_id, "user_id": user_id, "plate": f"P{user_id}", "vehicle_type": "car"}
+        ],
+    )
+    pid = make_parking(car_spots=20, motorcycle_spots=0)
+    booked = [reserve(pid, user_id=i, vehicle_id=i).json() for i in range(1, 11)]
+
+    actions = [lambda: client.delete(f"/parkings/{pid}")]
+    for r in booked:
+        actions.append(lambda r=r: client.delete(f"/reservations/{r['id']}"))
+        actions.append(lambda r=r: client.patch(f"/spots/{r['spot_id']}", json={"status": "free"}))
+        actions.append(lambda r=r: reserve(pid, r["user_id"] + 100, r["vehicle_id"] + 100))
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        codes = {r.status_code for r in pool.map(lambda action: action(), actions)}
+    assert codes <= {200, 201, 204, 404, 409}
+    assert client.get("/reservations").json() == []

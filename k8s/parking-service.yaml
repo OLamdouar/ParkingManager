@@ -5,9 +5,9 @@ metadata:
   labels:
     app: parking-service
 spec:
-  # 1 seul pod tant que les données sont en mémoire : avec 2 pods, chaque pod
-  # aurait sa propre copie des données. On passera à plusieurs pods avec la base de données.
-  replicas: 1
+  # Les données sont dans parking-db, dont les verrous évitent qu'une place soit réservée
+  # deux fois, même par deux pods différents
+  replicas: 2
   selector:
     matchLabels:
       app: parking-service
@@ -16,36 +16,78 @@ spec:
       labels:
         app: parking-service
     spec:
+      # Le service crée ses tables au démarrage : attendre que sa base réponde
+      initContainers:
+        - name: wait-for-db
+          image: postgres:17-alpine
+          command: ["sh", "-c", "until pg_isready -h parking-db -t 2; do sleep 1; done"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
       containers:
         - name: parking-service
-          image: krimo685/parking-service:1.2.0
+          image: krimo685/parking-service
+          imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8000
+            - name: http
+              containerPort: 8000
           env:
-            # Adresse du service Utilisateurs dans le cluster (DNS interne de Kubernetes)
-            - name: USER_SERVICE_URL
-              value: "http://user-service:8001"
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: parking-db
+                  key: POSTGRES_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: parking-db
+                  key: POSTGRES_PASSWORD
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: parking-db
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@parking-db:5432/$(DB_NAME)"
+            # Service Utilisateurs, appelé en gRPC (DNS interne de Kubernetes)
+            - name: USER_SERVICE_GRPC_ADDR
+              value: "user-service:50051"
             # Redis : bus d'événements (reservation.created / reservation.cancelled)
             - name: REDIS_URL
               value: "redis://redis:6379/0"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 2
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health
               port: 8000
-            initialDelaySeconds: 3
             periodSeconds: 5
+            timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
               port: 8000
-            initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 3
+          # Laisse le temps au cluster de ne plus envoyer de requêtes à un pod qui s'arrête
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             requests:
               cpu: 50m
-              memory: 64Mi
+              memory: 96Mi
             limits:
-              cpu: 250m
+              cpu: 500m
               memory: 256Mi
 ---
 apiVersion: v1
@@ -59,5 +101,6 @@ spec:
   selector:
     app: parking-service
   ports:
-    - port: 8000
-      targetPort: 8000
+    - name: http
+      port: 8000
+      targetPort: http

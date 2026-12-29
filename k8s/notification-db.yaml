@@ -1,0 +1,92 @@
+# Base PostgreSQL de notification-service, seul service à l'utiliser.
+# StatefulSet : le pod garde son nom et retrouve son volume quand il est recréé.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: notification-db
+# Mot de passe de développement uniquement
+stringData:
+  POSTGRES_USER: notification_service
+  POSTGRES_PASSWORD: dev
+  POSTGRES_DB: notifications
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: notification-db
+  labels:
+    app: notification-db
+spec:
+  serviceName: notification-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-db
+  template:
+    metadata:
+      labels:
+        app: notification-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: notification-db
+          env:
+            # Sous-dossier : la racine d'un volume peut déjà contenir des fichiers (lost+found)
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          # -h : ignore le serveur temporaire que l'image lance pendant l'initialisation
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U $POSTGRES_USER -d $POSTGRES_DB"]
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U $POSTGRES_USER -d $POSTGRES_DB"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U $POSTGRES_USER -d $POSTGRES_DB"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+# Service sans IP virtuelle : le nom DNS mène directement au pod de la base
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-db
+  labels:
+    app: notification-db
+spec:
+  clusterIP: None
+  selector:
+    app: notification-db
+  ports:
+    - port: 5432
+      targetPort: 5432

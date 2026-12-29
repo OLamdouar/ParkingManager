@@ -6,3 +6,10 @@ venv/
 .env
 .idea/
 .vscode/
+
+# Frontend
+node_modules/
+dist/
+
+# Notes personnelles
+TODO.md

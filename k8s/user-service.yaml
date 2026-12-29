@@ -5,8 +5,8 @@ metadata:
   labels:
     app: user-service
 spec:
-  # 1 seul pod tant que les données sont en mémoire (voir parking-service.yaml)
-  replicas: 1
+  # Les données sont dans user-db : les pods n'ont pas d'état et peuvent être multipliés
+  replicas: 2
   selector:
     matchLabels:
       app: user-service
@@ -15,29 +15,74 @@ spec:
       labels:
         app: user-service
     spec:
+      # Le service crée ses tables au démarrage : attendre que sa base réponde
+      initContainers:
+        - name: wait-for-db
+          image: postgres:17-alpine
+          command: ["sh", "-c", "until pg_isready -h user-db -t 2; do sleep 1; done"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
       containers:
         - name: user-service
-          image: krimo685/user-service:1.0.0
+          image: krimo685/user-service
+          imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8001
+            - name: http
+              containerPort: 8001
+            - name: grpc
+              containerPort: 50051
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: user-db
+                  key: POSTGRES_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: user-db
+                  key: POSTGRES_PASSWORD
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: user-db
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@user-db:5432/$(DB_NAME)"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            periodSeconds: 2
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health
               port: 8001
-            initialDelaySeconds: 3
             periodSeconds: 5
+            timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
               port: 8001
-            initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 3
+          # Laisse le temps au cluster de ne plus envoyer de requêtes à un pod qui s'arrête
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             requests:
               cpu: 50m
-              memory: 64Mi
+              memory: 96Mi
             limits:
-              cpu: 250m
+              cpu: 500m
               memory: 256Mi
 ---
 apiVersion: v1
@@ -51,5 +96,10 @@ spec:
   selector:
     app: user-service
   ports:
-    - port: 8001
-      targetPort: 8001
+    - name: http
+      port: 8001
+      targetPort: http
+    # Appels internes de parking-service
+    - name: grpc
+      port: 50051
+      targetPort: grpc

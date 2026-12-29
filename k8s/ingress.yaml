@@ -1,54 +1,57 @@
 # Gateway : point d'entrée unique du cluster (NGINX Ingress Controller).
-# /parkings, /spots et /reservations -> parking-service ; /users et /vehicles -> user-service
-# /notifications -> notification-service
+# Mêmes règles que gateway/nginx.conf, utilisé par Docker Compose :
+#   /api/...  -> API REST des services (le préfixe /api est retiré)
+#   le reste  -> frontend React, qui répond aussi 404 aux routes /api inconnues
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: parking-gateway
+  name: api-gateway
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    # $1 : ce qui suit /api
+    nginx.ingress.kubernetes.io/rewrite-target: /$1
+    # Service arrêté : répondre vite une erreur au lieu de faire attendre l'utilisateur
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "2"
 spec:
   ingressClassName: nginx
   rules:
     - http:
         paths:
-          - path: /parkings
-            pathType: Prefix
+          - path: /api/((parkings|spots|reservations)(/.*)?)$
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: parking-service
                 port:
-                  number: 8000
-          - path: /spots
-            pathType: Prefix
+                  name: http
+          - path: /api/((users|vehicles)(/.*)?)$
+            pathType: ImplementationSpecific
             backend:
               service:
-                name: parking-service
+                name: user-service
                 port:
-                  number: 8000
-          - path: /reservations
-            pathType: Prefix
-            backend:
-              service:
-                name: parking-service
-                port:
-                  number: 8000
-          - path: /notifications
-            pathType: Prefix
+                  name: http
+          - path: /api/(notifications(/.*)?)$
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: notification-service
                 port:
-                  number: 8002
-          - path: /users
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend-gateway
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
             pathType: Prefix
             backend:
               service:
-                name: user-service
+                name: frontend
                 port:
-                  number: 8001
-          - path: /vehicles
-            pathType: Prefix
-            backend:
-              service:
-                name: user-service
-                port:
-                  number: 8001
+                  name: http

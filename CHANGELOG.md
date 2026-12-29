@@ -1,0 +1,94 @@
+# Changelog
+
+Notable changes in each version, newest first. Version numbers follow
+[semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
+
+## 2.3.0 (2026-12-28)
+
+Full deployment on Kubernetes.
+
+### Added
+- One PostgreSQL database per service in the cluster, each with its own volume (StatefulSet).
+- The React frontend and gRPC now run in the cluster. The Ingress follows the same `/api` routes as
+  the Docker Compose gateway.
+- Two pods each for `frontend`, `user-service` and `parking-service`.
+- A dedicated namespace, and deployment with a single command: `kubectl apply -k k8s`.
+
+### Fixed
+- Several pods can now start at the same time on an empty database.
+- An unknown `/api` route returns a JSON 404 error instead of the web page.
+
+## 2.2.0 (2026-12-28)
+
+Web interface.
+
+### Added
+- Mobile-friendly React app: find a parking, see its spots on a map, reserve one, manage vehicles and
+  reservations, and read notifications.
+- Parkings can be added, edited and deleted from the interface.
+
+### Changed
+- **Breaking:** through the gateway, the REST API is now under `/api` (`/parkings` becomes
+  `/api/parkings`). The services' direct ports are unchanged.
+- When a service is down, the gateway returns an error after about 2 seconds.
+
+## 2.1.0 (2026-12-28)
+
+One database per service.
+
+### Added
+- A PostgreSQL database for each service, on a private network: data survives restarts, and a service
+  cannot read another service's database.
+- A 503 error when a service's database is unavailable.
+
+### Changed
+- Database locks prevent the same spot from being reserved twice, even with several instances of the
+  service.
+- Notifications are no longer limited to the last 1000.
+
+## 2.0.0 (2026-12-28)
+
+New service structure, gRPC and Docker Compose.
+
+### Added
+- Docker Compose for development, with an nginx gateway and hot reload.
+- gRPC communication between `parking-service` and `user-service`.
+- New routes: `PATCH /users/{id}`, `GET /vehicles/{id}`, `PATCH /parkings/{id}`, `GET /spots/{id}`,
+  `GET /reservations/{id}`, `GET /parkings/{id}/reservations` and `GET /notifications/{id}`.
+- Pagination (`limit`, `offset`) on lists, and an event filter on notifications.
+
+### Changed
+- Each service is organised into folders under `src/` (routes, business logic, clients).
+- **Breaking:** the entry point moves from `app.main:app` to `src.main:app`.
+- **Breaking:** `USER_SERVICE_URL` is replaced by `USER_SERVICE_GRPC_ADDR` (`host:port`).
+
+### Fixed
+- `PATCH /spots/{id}` returns 409 instead of freeing a reserved spot, which allowed it to be reserved
+  twice.
+- Two simultaneous requests can no longer create the same email or licence plate.
+
+## 1.3.0 (2026-12-24)
+
+Events and notifications.
+
+### Added
+- `notification-service`, which creates a notification for each reservation or cancellation.
+- `reservation.created` and `reservation.cancelled` events, published on Redis.
+
+## 1.2.0 (2026-12-24)
+
+Git tag: `v1.2-rest`.
+
+### Added
+- Reservations: create, list and cancel.
+- REST call from `parking-service` to `user-service` to check the user and their vehicle.
+
+## 1.1.0 (2026-12-24)
+
+Git tag: `v1.1-k8s`.
+
+### Added
+- `parking-service`: parkings, car and motorcycle spots, availability.
+- `user-service`: users and vehicles.
+- One Docker image per service.
+- Kubernetes deployment with an Ingress as the single entry point.

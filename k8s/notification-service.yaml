@@ -5,8 +5,12 @@ metadata:
   labels:
     app: notification-service
 spec:
-  # 1 seul pod : les notifications sont gardées en mémoire (comme les autres services pour l'instant)
+  # 1 seul pod : Redis Pub/Sub envoie chaque événement à tous les abonnés, donc 2 pods
+  # enregistreraient chaque notification 2 fois. Recreate évite aussi d'en avoir 2
+  # pendant une mise à jour.
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: notification-service
@@ -15,33 +19,75 @@ spec:
       labels:
         app: notification-service
     spec:
+      # Le service crée ses tables au démarrage : attendre que sa base réponde
+      initContainers:
+        - name: wait-for-db
+          image: postgres:17-alpine
+          command: ["sh", "-c", "until pg_isready -h notification-db -t 2; do sleep 1; done"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
       containers:
         - name: notification-service
-          image: krimo685/notification-service:1.0.0
+          image: krimo685/notification-service
+          imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8002
+            - name: http
+              containerPort: 8002
           env:
-            # Adresse de Redis dans le cluster (DNS interne de Kubernetes)
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: notification-db
+                  key: POSTGRES_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notification-db
+                  key: POSTGRES_PASSWORD
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: notification-db
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@notification-db:5432/$(DB_NAME)"
+            # Redis : bus d'événements (reservation.created / reservation.cancelled)
             - name: REDIS_URL
               value: "redis://redis:6379/0"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            periodSeconds: 2
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health
               port: 8002
-            initialDelaySeconds: 3
             periodSeconds: 5
+            timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
               port: 8002
-            initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 3
+          # Laisse le temps au cluster de ne plus envoyer de requêtes à un pod qui s'arrête
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             requests:
               cpu: 50m
-              memory: 64Mi
+              memory: 96Mi
             limits:
-              cpu: 250m
+              cpu: 500m
               memory: 256Mi
 ---
 apiVersion: v1
@@ -55,5 +101,6 @@ spec:
   selector:
     app: notification-service
   ports:
-    - port: 8002
-      targetPort: 8002
+    - name: http
+      port: 8002
+      targetPort: http
