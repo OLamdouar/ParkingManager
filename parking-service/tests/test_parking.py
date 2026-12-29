@@ -3,8 +3,9 @@ from sqlalchemy.exc import OperationalError
 
 from src.main import app
 from src.routes import health
+from tests.login import as_user
 
-client = TestClient(app)
+client = TestClient(app, headers=as_user(1, admin=True))
 
 
 def test_health():

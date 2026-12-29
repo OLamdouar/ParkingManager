@@ -19,6 +19,18 @@ class ServiceError(Exception):
         self.detail = detail
 
 
+class UnauthorizedError(ServiceError):
+    """Pas connecté, ou session expirée."""
+
+    status_code = 401
+
+
+class ForbiddenError(ServiceError):
+    """Connecté, mais sans le droit de faire cette action."""
+
+    status_code = 403
+
+
 class NotFoundError(ServiceError):
     status_code = 404
 

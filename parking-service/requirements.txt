@@ -6,3 +6,5 @@ grpcio==1.71.0
 protobuf==5.29.6
 sqlalchemy==2.0.36
 psycopg[binary]==3.2.4
+pyjwt==2.15.1
+cryptography==51.0.1

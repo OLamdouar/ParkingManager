@@ -7,22 +7,11 @@ from sqlalchemy.exc import IntegrityError
 from src.db import Session, paginate
 from src.errors import ConflictError, NotFoundError
 from src.models import UserRow
-from src.schemas import User, UserIn, UserUpdate
+from src.schemas import User, UserUpdate
 from src.services import outbox
 
 # L'unicité de l'email est garantie par la base, même avec des requêtes simultanées.
 EMAIL_TAKEN = "Email déjà utilisé"
-
-
-def create_user(data: UserIn) -> User:
-    try:
-        with Session.begin() as db:
-            row = UserRow(**data.model_dump())
-            db.add(row)
-            db.flush()
-            return User.model_validate(row)
-    except IntegrityError as exc:
-        raise ConflictError(EMAIL_TAKEN) from exc
 
 
 def list_users(limit: Optional[int] = None, offset: int = 0) -> list[User]:
@@ -59,6 +48,10 @@ def delete_user(user_id: int) -> None:
     L'événement prévient le service Parkings, qui annule ses réservations.
     """
     with Session.begin() as db:
-        if db.execute(delete(UserRow).where(UserRow.id == user_id)).rowcount == 0:
+        row = db.get(UserRow, user_id, with_for_update=True)
+        if row is None:
             raise NotFoundError("Utilisateur introuvable")
+        if row.is_admin:
+            raise ConflictError("Un compte administrateur ne peut pas être supprimé")
+        db.execute(delete(UserRow).where(UserRow.id == user_id))
         outbox.add_event(db, "user.deleted", {"user_id": user_id})

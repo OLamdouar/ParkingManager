@@ -19,6 +19,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
+        fsGroup: 1000  # pour lire la clé privée
         seccompProfile:
           type: RuntimeDefault
       # Le service crée ses tables au démarrage : attendre que sa base réponde
@@ -78,6 +79,25 @@ spec:
                   key: REDIS_PASSWORD
             - name: REDIS_URL
               value: "redis://:$(REDIS_PASSWORD)@redis:6379/0"
+            # Compte administrateur, créé au premier démarrage
+            - name: ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: admin-account
+                  key: ADMIN_EMAIL
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: admin-account
+                  key: ADMIN_PASSWORD
+          volumeMounts:
+            # Jetons de connexion : la clé privée les signe, la clé publique les vérifie
+            - name: jwt-private
+              mountPath: /etc/jwt/private
+              readOnly: true
+            - name: jwt-public
+              mountPath: /etc/jwt/public
+              readOnly: true
           startupProbe:
             httpGet:
               path: /health
@@ -111,6 +131,14 @@ spec:
               # Un processus Python utilise environ un cœur au maximum
               cpu: "1"
               memory: 256Mi
+      volumes:
+        - name: jwt-private
+          secret:
+            secretName: jwt-private
+            defaultMode: 0440
+        - name: jwt-public
+          secret:
+            secretName: jwt-public
 ---
 apiVersion: v1
 kind: Service

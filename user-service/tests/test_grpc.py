@@ -3,8 +3,8 @@ import pytest
 
 from src.generated import user_pb2, user_pb2_grpc
 from src.grpc_server import start_server
-from src.schemas import UserIn, VehicleIn
-from src.services.users import create_user
+from src.schemas import Registration, VehicleIn
+from src.services.accounts import register
 from src.services.vehicles import add_vehicle
 
 
@@ -22,7 +22,9 @@ def list_vehicles(stub, user_id):
 
 
 def test_list_vehicles(stub):
-    uid = create_user(UserIn(name="Omar", email="omar@example.com")).id
+    uid = register(
+        Registration(name="Omar", email="omar@example.com", password="mot-de-passe-test")
+    ).id
     add_vehicle(uid, VehicleIn(plate="AB-123-CD", vehicle_type="car"))
     add_vehicle(uid, VehicleIn(plate="MOTO-1", vehicle_type="motorcycle"))
     result = list_vehicles(stub, uid).vehicles
@@ -33,7 +35,9 @@ def test_list_vehicles(stub):
 
 
 def test_user_without_vehicles_returns_an_empty_list(stub):
-    uid = create_user(UserIn(name="Omar", email="omar@example.com")).id
+    uid = register(
+        Registration(name="Omar", email="omar@example.com", password="mot-de-passe-test")
+    ).id
     assert len(list_vehicles(stub, uid).vehicles) == 0
 
 

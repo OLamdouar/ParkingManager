@@ -1,10 +1,12 @@
 """Prépare le cluster Kubernetes avant `kubectl apply -k k8s`. Peut être relancé sans risque.
 
     python scripts/setup_cluster.py
+    python scripts/setup_cluster.py --phone     # certificat HTTPS accepté par un téléphone du réseau local
 
   1. installe Istio (gateway HTTPS, mTLS), l'application des NetworkPolicy et les mesures pour l'autoscaling ;
   2. crée un mot de passe aléatoire pour chaque base et pour Redis : aucun n'est dans Git ;
-  3. crée un certificat HTTPS auto-signé pour localhost.
+  3. crée les clés des jetons de connexion et le compte administrateur ;
+  4. crée un certificat HTTPS auto-signé pour localhost.
 
 Il faut kubectl et Docker. Rien n'est supprimé, et un secret existant est gardé. Seule exception :
 l'ancien mot de passe de développement « dev » (versions 2.4 et avant) est remplacé, dans la base aussi.
@@ -12,12 +14,14 @@ l'ancien mot de passe de développement « dev » (versions 2.4 et avant) est re
 import base64
 import json
 import secrets
+import socket
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ADDONS = ROOT / "k8s" / "addons"
+PHONE_CA = ROOT / "phone-ca.crt"  # ignoré par Git
 NAMESPACE = "parking-manager"  # load-tests/run.py le remplace par celui des tests
 ISTIO_VERSION = "1.32.2"
 DATABASES = {  # secret -> utilisateur et nom de la base
@@ -146,6 +150,25 @@ def create_secrets():
     if read_secret("redis") is None:
         write_secret("redis", {"REDIS_PASSWORD": secrets.token_hex(24)})
         print("  redis : mot de passe créé")
+    create_login_keys()
+    if read_secret("admin-account") is None:
+        account = {"ADMIN_EMAIL": "admin@example.com", "ADMIN_PASSWORD": secrets.token_urlsafe(18)}
+        write_secret("admin-account", account)
+        print("  compte administrateur créé : son mot de passe est dans le secret admin-account")
+
+
+def create_login_keys():
+    """Clé privée : seul user-service la lit. Clé publique : donnée aux trois services."""
+    private = read_secret("jwt-private")
+    if private is None:
+        openssl = ("docker", "run", "--rm", "-i", "alpine/openssl")
+        private = {"private.pem": run(*openssl, "genpkey", "-algorithm", "ed25519")}
+        write_secret("jwt-private", private)
+        print("  clés de connexion créées")
+    if read_secret("jwt-public") is None:
+        openssl = ("docker", "run", "--rm", "-i", "alpine/openssl")
+        public = run(*openssl, "pkey", "-pubout", stdin=private["private.pem"])
+        write_secret("jwt-public", {"public.pem": public})
 
 
 def create_certificate():
@@ -164,8 +187,50 @@ def create_certificate():
     print("  certificat HTTPS créé pour localhost")
 
 
+def create_phone_certificate():
+    """Certificat signé par une autorité créée pour l'occasion, à installer sur le téléphone.
+
+    Un téléphone refuse d'installer l'application si le certificat n'est pas reconnu. La clé de
+    l'autorité est détruite aussitôt : personne ne pourra signer un autre certificat avec.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("192.0.2.1", 9))  # n'envoie rien : donne l'adresse de cette machine sur le réseau
+        address = s.getsockname()[0]
+    name = f"{socket.gethostname().lower()}.local"
+    names = f"DNS:localhost,DNS:{name},IP:127.0.0.1,IP:{address}"
+    script = """
+        cd /tmp
+        openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=ParkingManager (test)" \\
+            -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign \\
+            -keyout ca.key -out ca.crt 2>/dev/null
+        openssl req -newkey rsa:2048 -nodes -subj /CN=ParkingManager -keyout tls.key -out tls.csr 2>/dev/null
+        printf "subjectAltName=$NAMES\\nextendedKeyUsage=serverAuth\\nbasicConstraints=CA:FALSE\\n" > ext
+        openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -days 365 -extfile ext -out tls.crt 2>/dev/null
+        cat tls.key; echo =====; cat tls.crt; echo =====; cat ca.crt
+    """
+    out = run(
+        *("docker", "run", "--rm", "--network", "none", "--entrypoint", "sh", "-e", f"NAMES={names}"),
+        *("alpine/openssl", "-ec", script),
+    )
+    key, certificate, authority = out.split("=====\n")
+    exists = read_secret("parking-manager-tls", "istio-system") is not None
+    write_secret(
+        "parking-manager-tls",
+        {"tls.key": key, "tls.crt": certificate},
+        "istio-system",
+        "kubernetes.io/tls",
+        action="replace" if exists else "create",
+    )
+    PHONE_CA.write_text(authority, encoding="ascii", newline="\n")
+    print(f"  certificat HTTPS créé pour https://{name} et https://{address}")
+    print(f"  à installer sur le téléphone (certificat d'autorité) : {PHONE_CA}")
+
+
 if __name__ == "__main__":
     print(f"Cluster : {run('kubectl', 'config', 'current-context').strip()}")
+    if "--phone" in sys.argv[1:]:
+        create_phone_certificate()
+        sys.exit()
     install_addons()
     print("Secrets")
     create_secrets()

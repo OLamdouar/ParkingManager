@@ -17,3 +17,11 @@ TODO.md
 # Tests de charge : mesures brutes (très gros fichiers) et essais rapides
 load-tests/results/**/raw/
 load-tests/results/smoke/
+
+# Certificat à installer sur le téléphone (scripts/setup_cluster.py --phone)
+phone-ca.crt
+load-tests/.tokens/
+
+# Clés et cookies copiés pendant le développement
+*.pem
+cookies.txt

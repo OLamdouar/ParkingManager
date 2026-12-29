@@ -27,3 +27,6 @@ OUTBOX_RETRY_DELAY = float(os.getenv("OUTBOX_RETRY_DELAY", "2"))
 DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql+psycopg://parking_service:dev@127.0.0.1:5434/parkings"
 )
+
+# Clé publique qui vérifie les jetons de connexion (voir auth.py)
+JWT_PUBLIC_KEY_FILE = os.getenv("JWT_PUBLIC_KEY_FILE", "/etc/jwt/public/public.pem")

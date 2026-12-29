@@ -3,12 +3,15 @@ from sqlalchemy.exc import OperationalError
 
 from src.main import app
 from src.routes import health
+from tests.login import as_user
 
-client = TestClient(app)
+client = TestClient(app, headers=as_user(1000, admin=True))
 
 
 def make_user(name="Omar", email="omar@example.com"):
-    return client.post("/users", json={"name": name, "email": email})
+    return client.post(
+        "/auth/register", json={"name": name, "email": email, "password": "mot-de-passe-test"}
+    )
 
 
 def test_health():
@@ -82,7 +85,12 @@ def test_update_user_changes_only_given_fields():
     uid = make_user().json()["id"]
     r = client.patch(f"/users/{uid}", json={"name": "Omar L."})
     assert r.status_code == 200
-    assert r.json() == {"id": uid, "name": "Omar L.", "email": "omar@example.com"}
+    assert r.json() == {
+        "id": uid,
+        "name": "Omar L.",
+        "email": "omar@example.com",
+        "is_admin": False,
+    }
     assert client.get(f"/users/{uid}").json()["name"] == "Omar L."
 
 

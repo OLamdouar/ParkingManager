@@ -36,10 +36,20 @@ class UserUpdate(BaseModel):
     email: Email = None
 
 
+class Registration(UserIn):
+    password: str = Field(min_length=10, max_length=200)
+
+
+class Login(BaseModel):
+    email: Email
+    password: str = Field(max_length=200)
+
+
 class User(UserIn):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    is_admin: bool = False
 
 
 class VehicleIn(BaseModel):

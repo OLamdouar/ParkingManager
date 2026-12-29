@@ -12,8 +12,9 @@ from src.db import Session
 from src.main import app
 from src.models import OutboxRow
 from src.services import outbox
+from tests.login import as_user
 
-client = TestClient(app)  # sans "with" : le thread d'envoi n'est pas démarré
+client = TestClient(app, headers=as_user(1000, admin=True))  # sans "with" : le thread d'envoi n'est pas démarré
 
 
 def saved_events():
@@ -23,7 +24,8 @@ def saved_events():
 
 @pytest.fixture
 def user_and_vehicle():
-    uid = client.post("/users", json={"name": "Omar", "email": "omar@example.com"}).json()["id"]
+    account = {"name": "Omar", "email": "omar@example.com", "password": "mot-de-passe-test"}
+    uid = client.post("/auth/register", json=account).json()["id"]
     vehicle = client.post(
         f"/users/{uid}/vehicles", json={"plate": "AB-123-CD", "vehicle_type": "car"}
     ).json()
