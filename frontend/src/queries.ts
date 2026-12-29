@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, ApiError, type Parking, type Reservation } from './api'
+import { api, ApiError, type Parking, type Reservation, type User } from './api'
 import { useToast } from './components/Toast'
 import { errorText } from './components/ui'
 import { isTemporary, retryDelay, shouldRetry } from './retry'
@@ -10,9 +10,9 @@ export const every = (ms: number) => (query: { state: { data: unknown; status: s
   query.state.status === 'error' && query.state.data === undefined ? false : ms
 
 /** Garde aussi le résultat dans le navigateur, pour l'afficher sans réseau. */
-const saving = <T,>(name: string, load: () => Promise<T>) => async () => {
+const saving = <T,>(name: string, load: () => Promise<T>, allowed = () => true) => async () => {
   const data = await load()
-  remember(name, data)
+  if (allowed()) remember(name, data)
   return data
 }
 
@@ -27,7 +27,8 @@ export const useVehicles = (userId: number | null) =>
 export const useReservations = (userId: number | null) =>
   useQuery({
     queryKey: ['reservations', userId],
-    queryFn: saving('reservations', api.reservations),
+    // Une réponse arrivée après la déconnexion ne doit pas rester sur l'appareil
+    queryFn: saving('reservations', api.reservations, () => recall<User>('user')?.id === userId),
     // Dans un parking souterrain sans réseau, on doit pouvoir retrouver son numéro de place
     initialData: () => (userId ? (recall<Reservation[]>('reservations') ?? undefined) : undefined),
     initialDataUpdatedAt: 0,

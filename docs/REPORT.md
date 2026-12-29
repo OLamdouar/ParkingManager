@@ -127,7 +127,7 @@ database, the two Redis and the gRPC port of `user-service`, and nothing else.
 - **Random passwords** created in the cluster, never stored in Git.
 - **Containers** without root, without privileges and with a read-only disk.
 
-I verified it on the running cluster with a script of NCHECKS checks. Temporary pods imitate `parking-service` with
+I verified it on the running cluster with a script of 66 checks. Temporary pods imitate `parking-service` with
 one protection missing at a time (no authorized label, no encryption, wrong identity): all their connections
 are refused, while the real identity reaches exactly its four destinations. Docker Desktop ignores network
 policies by default, which I only found by testing them, so the project installs the component that applies them.

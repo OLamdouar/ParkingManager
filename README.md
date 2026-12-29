@@ -39,7 +39,8 @@ docker compose down -v             # tout arrêter et EFFACER les bases
 - Application : http://localhost:8080. Compte administrateur de développement : `admin@example.com`, mot de passe
   `admin-dev-only`. Lui seul peut ajouter et gérer des parkings ; les autres comptes se créent dans l'application.
 - API : http://localhost:8080/api (ex. http://localhost:8080/api/parkings)
-- Documentation interactive : `/docs` sur le port de chaque service, ex. http://localhost:8000/docs
+- Documentation interactive : `/docs` sur le port de chaque service, ex. http://localhost:8000/docs. Les routes qui
+  demandent une connexion s'essaient plutôt avec `curl`, voir [parking-service](parking-service/README.md#avec-docker).
 - Une modification dans un dossier `src/` est prise en compte sans reconstruire l'image.
 - Après un changement de dépendances (`requirements.txt`, `package.json`), relancer avec `--build`.
 - Les tables sont créées au démarrage. Une nouvelle colonne dans une table existante doit être ajoutée à
