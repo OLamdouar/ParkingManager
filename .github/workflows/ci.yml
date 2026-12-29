@@ -11,6 +11,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch: # publier à la main une version existante : choisir son tag
 
 permissions:
   contents: read

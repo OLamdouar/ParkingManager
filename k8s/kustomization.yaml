@@ -16,10 +16,10 @@ resources:
 # Version déployée de chaque image. Les noms sont ceux des images construites sur la machine.
 images:
   - name: user-service
-    newTag: 2.3.0
+    newTag: 2.4.0
   - name: parking-service
-    newTag: 2.3.0
+    newTag: 2.4.0
   - name: notification-service
-    newTag: 2.3.0
+    newTag: 2.4.0
   - name: frontend
-    newTag: 2.3.0
+    newTag: 2.4.0

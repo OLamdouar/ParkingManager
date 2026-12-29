@@ -7,6 +7,7 @@ navigateur ──► gateway nginx :8080
                  ├── /       ──► frontend (React)
                  └── /api/   ──► REST
                        ├── user-service ─────────► user-db
+                       │     └── événements ──► redis ──► parking-service
                        ├── parking-service ──────► parking-db
                        │     ├── gRPC ──► user-service
                        │     └── événements ──► redis ──► notification-service
@@ -21,7 +22,7 @@ navigateur ──► gateway nginx :8080
 | `user-service` | 8001 (REST), 50051 (gRPC) | Utilisateurs et véhicules |
 | `notification-service` | 8002 | Notifications créées à partir des événements Redis |
 | `user-db`, `parking-db`, `notification-db` | 5433, 5434, 5435 | Une base PostgreSQL par service |
-| `redis` | 6379 | Bus d'événements (Pub/Sub) |
+| `redis` | 6379 | Événements entre les services (Streams) |
 
 Pour le détail (échanges entre services, routes, tables, pannes et limites connues), voir
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), en anglais.
@@ -40,8 +41,8 @@ docker compose down -v             # tout arrêter et EFFACER les bases
 - Documentation interactive : `/docs` sur le port de chaque service, ex. http://localhost:8000/docs
 - Une modification dans un dossier `src/` est prise en compte sans reconstruire l'image.
 - Après un changement de dépendances (`requirements.txt`, `package.json`), relancer avec `--build`.
-- Les tables sont créées au démarrage, mais une table existante n'est jamais modifiée : après un
-  changement de `models.py`, effacer les bases avec `docker compose down -v`.
+- Les tables sont créées au démarrage. Une nouvelle colonne dans une table existante doit être ajoutée à
+  la main (voir `UPGRADES` dans `notification-service/src/db.py`).
 - Tester depuis un téléphone du même réseau Wi-Fi : démarrer avec `GATEWAY_HOST=0.0.0.0`, puis
   ouvrir `http://<adresse IP de l'ordinateur>:8080`.
 - Si un port est déjà pris : `GATEWAY_PORT`, `PARKING_SERVICE_PORT`, `USER_SERVICE_PORT`,
@@ -58,10 +59,10 @@ kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/cont
 kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller
 
 # 2. Construire les images (la version est dans k8s/kustomization.yaml)
-docker build -t user-service:2.3.0 user-service
-docker build -t parking-service:2.3.0 parking-service
-docker build -t notification-service:2.3.0 notification-service
-docker build -t frontend:2.3.0 --target production frontend
+docker build -t user-service:2.4.0 user-service
+docker build -t parking-service:2.4.0 parking-service
+docker build -t notification-service:2.4.0 notification-service
+docker build -t frontend:2.4.0 --target production frontend
 
 # 3. Déployer
 kubectl apply -k k8s
@@ -73,10 +74,9 @@ l'API peut répondre 503 pendant quelques secondes.
 
 | Composant | Type | Pods | Pourquoi |
 |---|---|---|---|
-| `frontend`, `user-service`, `parking-service` | Deployment | 2 | Sans état : les données sont dans les bases |
-| `notification-service` | Deployment | 1 | Avec Redis Pub/Sub, 2 pods enregistreraient chaque notification 2 fois |
+| `frontend` et les trois services | Deployment | 2 | Sans état : les données sont dans les bases |
 | `user-db`, `parking-db`, `notification-db` | StatefulSet + volume | 1 | Les données survivent à la suppression du pod |
-| `redis` | Deployment | 1 | Événements éphémères, sans volume |
+| `redis` | Deployment + volume | 1 | Les événements en attente survivent à la suppression du pod |
 | `api-gateway`, `frontend-gateway` | Ingress | | Mêmes routes que la gateway de Docker Compose |
 
 - Publier une nouvelle version : construire les images avec un nouveau tag, changer `newTag` dans
@@ -101,16 +101,19 @@ Chaque service est seul propriétaire de ses données :
 - Une panne reste isolée : sans `parking-db`, les parkings répondent 503 mais les utilisateurs
   et les notifications fonctionnent toujours.
 
-Limite connue : supprimer un utilisateur ou un véhicule n'annule pas ses réservations, car le
-service Parkings n'en est pas informé.
+Supprimer un utilisateur ou un véhicule annule ses réservations : le service Utilisateurs publie un
+événement, et le service Parkings réagit.
 
 ## Communication entre les services
 
 - **Navigateur → services** : REST, à travers la gateway nginx (`gateway/nginx.conf`).
 - **parking-service → user-service** : gRPC, pour vérifier l'utilisateur et son véhicule avant
   une réservation. L'adresse est dans `USER_SERVICE_GRPC_ADDR`.
-- **parking-service → notification-service** : événements Redis. Une réservation réussit donc
-  même si les notifications sont arrêtées.
+- **parking-service → notification-service** et **user-service → parking-service** : événements
+  Redis Streams. Une réservation réussit donc même si les notifications sont arrêtées.
+
+Aucun événement n'est perdu : il est enregistré dans la base avec la modification qu'il annonce, puis
+envoyé à Redis, qui le garde jusqu'à ce qu'il soit traité.
 
 Le contrat gRPC est dans `proto/`. Après une modification, régénérer le code puis le commiter :
 
@@ -126,7 +129,7 @@ src/
   main.py       assemble l'application
   routes/       endpoints HTTP
   services/     logique métier
-  clients/      appels aux autres systèmes (parking-service seulement)
+  clients/      appels aux autres systèmes (gRPC, Redis)
   generated/    code gRPC généré, ne pas modifier (parking-service et user-service)
   grpc_server.py  serveur gRPC (user-service seulement)
   schemas.py    modèles Pydantic
@@ -139,10 +142,10 @@ tests/
 
 ## Tests
 
-Les tests Python utilisent un vrai PostgreSQL, dans des bases séparées (`..._test`) :
+Les tests Python utilisent un vrai PostgreSQL, dans des bases séparées (`..._test`), et un vrai Redis :
 
 ```bash
-docker compose up -d user-db parking-db notification-db
+docker compose up -d user-db parking-db notification-db redis
 cd parking-service                 # ou user-service, notification-service
 pip install -r requirements-dev.txt
 pytest
@@ -155,6 +158,13 @@ cd frontend
 npm install
 npm test
 npm run build                      # vérifie aussi les types
+```
+
+Pannes : ce script arrête chaque composant à tour de rôle et vérifie qu'aucun événement n'est perdu.
+
+```bash
+docker compose up -d --build --wait
+python scripts/failure_test.py
 ```
 
 ## Intégration continue

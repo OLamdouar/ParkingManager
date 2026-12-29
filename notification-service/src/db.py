@@ -15,7 +15,8 @@ engine = create_engine(
     pool_size=10,
     max_overflow=20,
     pool_pre_ping=True,  # remplace les connexions perdues (base redémarrée)
-    connect_args={"connect_timeout": 3},
+    # Répondre une erreur avant la limite de 5 secondes de l'interface
+    connect_args={"connect_timeout": 2},
 )
 Session = sessionmaker(engine, expire_on_commit=False)
 

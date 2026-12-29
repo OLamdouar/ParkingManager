@@ -1,21 +1,22 @@
 # Notification Service
 
 Microservice du projet de programmation distribuée. Il **reçoit les événements** publiés par le
-service Parkings via Redis (Pub/Sub), les transforme en notifications lisibles et les expose en REST.
+service Parkings via Redis Streams, les transforme en notifications lisibles et les expose en REST.
 
 Stack : Python 3.12, FastAPI, Uvicorn, Redis. Port : **8002**.
 
 ## Événements reçus
 
-| Canal Redis | Publié par | Quand |
+| Événement | Publié par | Quand |
 |---|---|---|
 | `reservation.created` | parking-service | Une place est réservée |
-| `reservation.cancelled` | parking-service | Une réservation est annulée |
+| `reservation.cancelled` | parking-service | Une réservation est annulée, par l'utilisateur ou à cause d'une suppression |
 
-Le service s'abonne au motif `reservation.*`. Exemple de message :
+Le service lit le stream `reservation-events`. Ses pods forment un groupe de consommateurs : chaque
+événement est traité par un seul pod, et reste dans Redis jusqu'à ce qu'il soit enregistré. Exemple :
 
 ```json
-{"event":"reservation.created","timestamp":"2026-12-24T10:00:00+00:00","reservation_id":1,
+{"event_id":"0b0e5a52-7a0b-4f0e-9d7e-0f3f0f6f2f11","event":"reservation.created","timestamp":"2026-12-24T10:00:00+00:00","reservation_id":1,
  "parking_id":1,"parking_name":"Centre","spot_number":2,"user_id":1,"plate":"AB-123-CD","vehicle_type":"car"}
 ```
 
@@ -23,7 +24,8 @@ Le service s'abonne au motif `reservation.*`. Exemple de message :
 
 | Méthode | Route | Description |
 |---|---|---|
-| GET | `/health` | Health check (Docker / Kubernetes) |
+| GET | `/health` | Le service est démarré |
+| GET | `/ready` | Le service et sa base répondent |
 | GET | `/notifications` | Notifications reçues (filtres `user_id`, `event` ; pagination `limit`, `offset`) |
 | GET | `/notifications/{id}` | Détail d'une notification |
 
@@ -43,7 +45,7 @@ uvicorn src.main:app --reload --port 8002
 Tester les événements à la main avec Redis :
 
 ```bash
-docker compose exec redis redis-cli PUBLISH reservation.created '{"event":"reservation.created","reservation_id":1,"parking_name":"Centre","spot_number":1,"vehicle_type":"car","plate":"AB-123-CD","user_id":1}'
+docker compose exec redis redis-cli XADD reservation-events '*' payload '{"event":"reservation.created","reservation_id":1,"parking_name":"Centre","spot_number":1,"vehicle_type":"car","plate":"AB-123-CD","user_id":1}'
 curl http://localhost:8002/notifications
 ```
 
