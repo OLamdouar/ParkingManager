@@ -56,14 +56,4 @@ curl -X POST http://localhost:8000/parkings \
 curl http://localhost:8000/parkings/1/availability
 ```
 
-## Publier sur Docker Hub
-
-Remplacer `TON_USER` par ton identifiant Docker Hub.
-
-```bash
-docker login
-docker tag parking-service:1.0.0 TON_USER/parking-service:1.0.0
-docker tag parking-service:1.0.0 TON_USER/parking-service:latest
-docker push TON_USER/parking-service:1.0.0
-docker push TON_USER/parking-service:latest
-```
+Les images publiées sur Docker Hub sont construites par GitHub Actions à chaque version (voir le README principal).
