@@ -13,3 +13,7 @@ dist/
 
 # Notes personnelles
 TODO.md
+
+# Tests de charge : mesures brutes (très gros fichiers) et essais rapides
+load-tests/results/**/raw/
+load-tests/results/smoke/

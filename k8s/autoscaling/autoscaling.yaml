@@ -1,0 +1,108 @@
+# Autoscaling : plus de pods quand le processeur travaille beaucoup, moins quand le calme revient.
+# Les mesures viennent de metrics-server (k8s/addons/metrics-server.yaml).
+#
+# ContainerResource : on mesure seulement le service, pas le proxy Istio qui est dans le même pod.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: parking-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: parking-service
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: ContainerResource
+      containerResource:
+        name: cpu
+        container: parking-service
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    # Monter vite : un pic de demandes n'attend pas
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+    # Descendre lentement : ne pas supprimer des pods pour une courte pause
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 30
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: user-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: user-service
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: ContainerResource
+      containerResource:
+        name: cpu
+        container: user-service
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    # Monter vite : un pic de demandes n'attend pas
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+    # Descendre lentement : ne pas supprimer des pods pour une courte pause
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 30
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: notification-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: notification-service
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: ContainerResource
+      containerResource:
+        name: cpu
+        container: notification-service
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    # Monter vite : un pic de demandes n'attend pas
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+    # Descendre lentement : ne pas supprimer des pods pour une courte pause
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 30

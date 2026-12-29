@@ -59,10 +59,10 @@ Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes), Pyt
 python scripts/setup_cluster.py
 
 # 2. Construire les images (la version est dans k8s/base/kustomization.yaml)
-docker build -t user-service:2.5.0 user-service
-docker build -t parking-service:2.5.0 parking-service
-docker build -t notification-service:2.5.0 notification-service
-docker build -t frontend:2.5.0 frontend
+docker build -t user-service:2.6.0 user-service
+docker build -t parking-service:2.6.0 parking-service
+docker build -t notification-service:2.6.0 notification-service
+docker build -t frontend:2.6.0 frontend
 
 # 3. Déployer
 kubectl apply -k k8s
@@ -78,7 +78,9 @@ pendant quelques secondes.
 
 | Composant | Type | Pods | Pourquoi |
 |---|---|---|---|
-| `frontend` et les trois services | Deployment | 2 | Sans état : les données sont dans les bases |
+| `parking-service` | Deployment + autoscaling | 2 à 6 | Sans état : les données sont dans les bases |
+| `user-service`, `notification-service` | Deployment + autoscaling | 2 à 4 | Sans état |
+| `frontend` | Deployment | 2 | Sans état |
 | `user-db`, `parking-db`, `notification-db` | StatefulSet + volume | 1 | Les données survivent à la suppression du pod |
 | `redis` | Deployment + volume | 1 | Les événements en attente survivent à la suppression du pod |
 | `parking-manager` | Gateway Istio | | HTTPS, et mêmes routes que la gateway de Docker Compose |
@@ -191,6 +193,8 @@ Pannes : ce script arrête chaque composant à tour de rôle et vérifie qu'aucu
 docker compose up -d --build --wait
 python scripts/failure_test.py
 ```
+
+Charge : voir [load-tests/README.md](load-tests/README.md).
 
 ## Intégration continue
 

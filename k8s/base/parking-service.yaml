@@ -7,7 +7,7 @@ metadata:
 spec:
   # Les données sont dans parking-db, dont les verrous évitent qu'une place soit réservée
   # deux fois, même par deux pods différents
-  replicas: 2
+  # Pas de `replicas` : le nombre de pods est géré par k8s/autoscaling
   selector:
     matchLabels:
       app: parking-service
@@ -106,10 +106,12 @@ spec:
                 seconds: 5
           resources:
             requests:
-              cpu: 50m
+              # L'autoscaling mesure l'utilisation par rapport à cette valeur
+              cpu: 250m
               memory: 96Mi
             limits:
-              cpu: 500m
+              # Un processus Python utilise environ un cœur au maximum
+              cpu: "1"
               memory: 256Mi
 ---
 apiVersion: v1

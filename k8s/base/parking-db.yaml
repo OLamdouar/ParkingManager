@@ -29,6 +29,8 @@ spec:
       containers:
         - name: postgres
           image: postgres:17-alpine
+          # Un pod ouvre jusqu'à 32 connexions : la limite habituelle (100) serait atteinte avec 4 pods
+          args: ["-c", "max_connections=300"]
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -74,8 +76,8 @@ spec:
               cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 500m
-              memory: 256Mi
+              cpu: "2"
+              memory: 512Mi
       volumes:
         - name: run
           emptyDir: {}

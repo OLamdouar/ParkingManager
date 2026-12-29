@@ -1,0 +1,83 @@
+# Étape A des tests de charge : l'application sans Kubernetes, avec les images de production.
+# Lancé par run.py, qui choisit la version et le nombre de cœurs de parking-service.
+name: parking-load
+
+x-postgres: &postgres
+  image: postgres:17-alpine
+  command: ["-c", "max_connections=300"] # comme sur Kubernetes
+  cpus: 1
+  mem_limit: 512m
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+x-ready: &ready
+  interval: 2s
+  timeout: 3s
+  retries: 30
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --appendfsync always
+    cpus: 0.5
+  user-db:
+    <<: *postgres
+    environment: { POSTGRES_USER: user_service, POSTGRES_PASSWORD: dev, POSTGRES_DB: users }
+  parking-db:
+    <<: *postgres
+    cpus: 2
+    environment: { POSTGRES_USER: parking_service, POSTGRES_PASSWORD: dev, POSTGRES_DB: parkings }
+  notification-db:
+    <<: *postgres
+    environment: { POSTGRES_USER: notification_service, POSTGRES_PASSWORD: dev, POSTGRES_DB: notifications }
+
+  # Les deux autres services ont toujours 2 cœurs, comme leurs 2 pods sur Kubernetes
+  user-service:
+    image: user-service:${VERSION:?lancer avec run.py}
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8001 --workers 2
+    cpus: 2
+    environment:
+      DATABASE_URL: postgresql+psycopg://user_service:dev@user-db:5432/users
+      REDIS_URL: redis://redis:6379/0
+    depends_on: { user-db: { condition: service_healthy }, redis: { condition: service_started } }
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/ready')"]
+  notification-service:
+    image: notification-service:${VERSION:?}
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8002 --workers 2
+    cpus: 2
+    environment:
+      DATABASE_URL: postgresql+psycopg://notification_service:dev@notification-db:5432/notifications
+      REDIS_URL: redis://redis:6379/0
+    depends_on: { notification-db: { condition: service_healthy }, redis: { condition: service_started } }
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/ready')"]
+
+  # Un processus Python utilise un seul cœur : il en faut un par cœur donné
+  parking-service:
+    image: parking-service:${VERSION:?}
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers ${WORKERS:?}
+    cpus: ${CORES:?}
+    environment:
+      DATABASE_URL: postgresql+psycopg://parking_service:dev@parking-db:5432/parkings
+      USER_SERVICE_GRPC_ADDR: user-service:50051
+      REDIS_URL: redis://redis:6379/0
+    depends_on: { parking-db: { condition: service_healthy }, redis: { condition: service_started } }
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+
+  # Pas de frontend : les tests n'appellent que l'API
+  gateway:
+    image: nginx:1.30-alpine-slim
+    volumes:
+      - ../gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      parking-service: { condition: service_healthy }
+      user-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }

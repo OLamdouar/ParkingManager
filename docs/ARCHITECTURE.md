@@ -52,6 +52,10 @@ flowchart LR
 On Kubernetes, an Istio gateway replaces the nginx gateway, in HTTPS, with the same `/api` rules. The three
 services and the frontend run 2 pods each. See [Security](#9-security).
 
+When traffic rises, Kubernetes adds pods: up to 6 for `parking-service` and 4 for each of the other two services.
+It does so when they use more than 70% of the processor time they asked for, a quarter of a core, and removes them
+gradually once the traffic has been low for 2 minutes. The databases stay at one pod each.
+
 ## 2. How the services talk to each other
 
 | From | To | Technology | Waits for an answer? | Used for |

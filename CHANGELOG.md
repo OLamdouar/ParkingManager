@@ -3,6 +3,21 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 2.6.0 (2026-12-29)
+
+Autoscaling: more pods when traffic rises, fewer when it falls.
+
+### Added
+- `parking-service` runs from 2 to 6 pods, `user-service` and `notification-service` from 2 to 4, depending on
+  their processor use. Scaling up is fast, scaling down is gradual.
+- `scripts/setup_cluster.py` also installs metrics-server, which measures the pods.
+- `load-tests/`: two k6 scenarios, an ordinary day and a stadium event, and one script that runs them on each
+  setup, records the measurements and checks that no spot is reserved twice.
+
+### Changed
+- Each service pod asks for 0.25 core instead of 0.05 and can use a full core instead of half.
+- The databases accept 300 connections instead of 100, enough for the maximum number of pods.
+
 ## 2.5.0 (2026-12-29)
 
 Security: HTTPS, encrypted traffic, and only the connections the application needs.
