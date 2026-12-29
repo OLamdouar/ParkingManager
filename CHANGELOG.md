@@ -3,10 +3,34 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
-## Unreleased
+## 3.0.0 (2026-12-29)
+
+Login, and an application that can be installed on a phone.
+
+### Added
+- Accounts with a password, on the new `/auth` routes: sign up, log in, log out. Passwords are stored hashed (Argon2id).
+- A signed token (JWT) that each service checks by itself, renewed in the background for 30 days.
+- An administrator account, created at the first start. Only it can add, edit and delete parkings.
+- After 10 wrong passwords, an account refuses logins for 15 minutes.
+- The interface can be installed on a phone or computer (PWA). It opens without a network and shows the last known
+  reservations.
+- `scripts/setup_cluster.py --phone` creates an HTTPS certificate that a phone on the same network can trust.
 
 ### Changed
+- **Breaking:** every route needs a login, except looking at the parkings. People only see and change their own
+  account, vehicles, reservations and notifications.
+- **Breaking:** a reservation is always for the person logged in: `user_id` is no longer sent. `POST /users` is
+  replaced by `POST /auth/register`.
+- **Breaking:** run `scripts/setup_cluster.py` again before `kubectl apply -k k8s`: it creates the login keys. The data
+  is kept, but earlier profiles have no password, so nobody can log in to them.
+- When a session has expired, the interface says that the request was not sent, and comes back to the same page
+  after the login.
 - The images are on Docker Hub, and the Kubernetes files use them: building them is no longer needed.
+- `load-tests/`: all the setups use the same version, only their configuration changes. One person in ten logs in
+  during the test.
+
+### Fixed
+- `load-tests/`: a database stopped too abruptly could take more than a minute to restart and make the next test fail.
 
 ## 2.7.0 (2026-12-29)
 

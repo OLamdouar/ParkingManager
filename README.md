@@ -19,7 +19,7 @@ navigateur ──► gateway nginx :8080
 | `gateway` (nginx) | 8080 | Point d'entrée unique : application et API |
 | `frontend` (React, Vite) | par la gateway | Interface web, adaptée au mobile |
 | `parking-service` | 8000 | Parkings, places et réservations |
-| `user-service` | 8001 (REST), 50051 (gRPC) | Utilisateurs et véhicules |
+| `user-service` | 8001 (REST), 50051 (gRPC) | Comptes, connexion et véhicules |
 | `notification-service` | 8002 | Notifications créées à partir des événements Redis |
 | `user-db`, `parking-db`, `notification-db` | 5433, 5434, 5435 | Une base PostgreSQL par service |
 | `redis` | 6379 | Événements entre les services (Streams) |
@@ -36,15 +36,17 @@ docker compose down                # tout arrêter, en gardant les données
 docker compose down -v             # tout arrêter et EFFACER les bases
 ```
 
-- Application : http://localhost:8080
+- Application : http://localhost:8080. Compte administrateur de développement : `admin@example.com`, mot de passe
+  `admin-dev-only`. Lui seul peut ajouter et gérer des parkings ; les autres comptes se créent dans l'application.
 - API : http://localhost:8080/api (ex. http://localhost:8080/api/parkings)
 - Documentation interactive : `/docs` sur le port de chaque service, ex. http://localhost:8000/docs
 - Une modification dans un dossier `src/` est prise en compte sans reconstruire l'image.
 - Après un changement de dépendances (`requirements.txt`, `package.json`), relancer avec `--build`.
 - Les tables sont créées au démarrage. Une nouvelle colonne dans une table existante doit être ajoutée à
-  la main (voir `UPGRADES` dans `notification-service/src/db.py`).
-- Tester depuis un téléphone du même réseau Wi-Fi : démarrer avec `GATEWAY_HOST=0.0.0.0`, puis
-  ouvrir `http://<adresse IP de l'ordinateur>:8080`.
+  la main (voir `UPGRADES` dans le `src/db.py` de `user-service` ou de `notification-service`).
+- Tester depuis un téléphone du même réseau Wi-Fi : démarrer avec `GATEWAY_HOST=0.0.0.0` et un autre
+  `ADMIN_PASSWORD` (utilisé à la création du compte), puis ouvrir `http://<adresse IP de l'ordinateur>:8080`. Pour
+  installer l'application sur le téléphone, il faut HTTPS : voir [Sur un téléphone](#sur-un-téléphone).
 - Si un port est déjà pris : `GATEWAY_PORT`, `PARKING_SERVICE_PORT`, `USER_SERVICE_PORT`,
   `USER_SERVICE_GRPC_PORT`, `NOTIFICATION_SERVICE_PORT`, `REDIS_PORT`, `USER_DB_PORT`,
   `PARKING_DB_PORT` ou `NOTIFICATION_DB_PORT` (variables d'environnement ou fichier `.env`).
@@ -55,7 +57,7 @@ Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes), Pyt
 443 libres.
 
 ```bash
-# 1. Une seule fois : installer Istio, créer les mots de passe et le certificat HTTPS
+# 1. Une seule fois : installer Istio, créer les mots de passe, les clés et le certificat HTTPS
 python scripts/setup_cluster.py
 
 # 2. Déployer : les images viennent de Docker Hub
@@ -70,6 +72,12 @@ L'application est sur https://localhost (API : https://localhost/api). Le certif
 navigateur affiche un avertissement la première fois. Juste après le déploiement, l'API peut répondre 503
 pendant quelques secondes.
 
+Le mot de passe du compte administrateur (`admin@example.com`) est créé au hasard. Pour le lire :
+
+```bash
+kubectl -n parking-manager get secret admin-account -o go-template='{{.data.ADMIN_PASSWORD | base64decode}}'
+```
+
 | Composant | Type | Pods | Pourquoi |
 |---|---|---|---|
 | `parking-service` | Deployment + autoscaling | 2 à 6 | Sans état : les données sont dans les bases |
@@ -83,9 +91,13 @@ pendant quelques secondes.
 - Les images sont publiques sur [Docker Hub](https://hub.docker.com/u/achrafstdioh). Kubernetes utilise d'abord
   celles de la machine, puis les télécharge.
 - Déployer une nouvelle version : construire les images avec un nouveau numéro, par exemple
-  `docker build -t achrafstdioh/user-service:2.8.0 user-service`, les publier (`docker push`), changer `newTag`
+  `docker build -t achrafstdioh/user-service:3.1.0 user-service`, les publier (`docker push`), changer `newTag`
   dans `k8s/base/kustomization.yaml`, puis relancer `kubectl apply -k k8s`. Les pods sont remplacés un par un.
 - Tout supprimer, **bases comprises** : `kubectl delete -k k8s`
+
+Venir de la version 2.5, 2.6 ou 2.7 : relancer `python scripts/setup_cluster.py`, qui crée les clés de connexion et
+le compte administrateur, **avant** `kubectl apply -k k8s`. Les données sont gardées, mais les anciens profils n'ont
+pas de mot de passe : il faut créer un nouveau compte, avec un autre email.
 
 Venir de la version 2.4 ou avant : les données sont gardées. `setup_cluster.py` remplace les mots de passe
 de développement, dans les bases aussi. L'ancien contrôleur `ingress-nginx` occupe les ports 80 et 443 : il
@@ -97,14 +109,38 @@ kubectl -n ingress-nginx patch svc ingress-nginx-controller -p '{"spec":{"type":
 kubectl -n parking-manager delete ingress --all
 ```
 
+### Sur un téléphone
+
+L'application s'installe sur l'écran d'accueil et s'ouvre même sans réseau. Le navigateur l'exige en HTTPS, avec un
+certificat reconnu par le téléphone, connecté au même réseau Wi-Fi que l'ordinateur.
+
+```bash
+python scripts/setup_cluster.py --phone
+```
+
+1. Le script crée un certificat pour cet ordinateur et affiche les deux adresses à utiliser. Il écrit aussi
+   `phone-ca.crt`, à envoyer sur le téléphone.
+2. Installer ce fichier sur le téléphone :
+   - Android : Paramètres > Sécurité > Chiffrement et identifiants > Installer un certificat > Certificat CA ;
+   - iPhone : ouvrir le fichier, Réglages > Profil téléchargé > Installer, puis Réglages > Général > Informations >
+     Réglages des certificats > activer « ParkingManager (test) ».
+3. Ouvrir l'adresse affichée, puis « Installer l'application » dans la page Profil (sur iPhone, dans Safari :
+   Partager > Sur l'écran d'accueil).
+
+Si la page ne s'ouvre pas, le pare-feu de Windows bloque sans doute le port 443. La clé qui a signé ce certificat est
+détruite aussitôt : personne ne peut s'en servir pour imiter un autre site. Le certificat peut être supprimé du
+téléphone après les essais. Si l'adresse IP de l'ordinateur change et que le nom en `.local` ne marche pas,
+relancer le script et réinstaller le fichier.
+
 ### Sécurité
 
 | Protection | Où |
 |---|---|
+| Connexion par mot de passe (Argon2id) et jeton signé (JWT) ; chacun ne voit que ses données | `user-service/src/services/accounts.py`, `src/auth.py` de chaque service |
 | HTTPS pour le navigateur (HTTP est redirigé) | `k8s/istio/gateway.yaml` |
 | mTLS : échanges chiffrés entre les pods, avec une identité prouvée des deux côtés | `k8s/istio/mtls.yaml` |
 | Chaque service ne joint que ce dont il a besoin, vérifié sur l'identité et sur le réseau | `k8s/istio/authorization.yaml`, `k8s/base/network-policies.yaml` |
-| Mots de passe aléatoires, créés dans le cluster, jamais dans Git | `scripts/setup_cluster.py` |
+| Mots de passe et clés aléatoires, créés dans le cluster, jamais dans Git | `scripts/setup_cluster.py` |
 | Aucun droit sur Kubernetes pour les services, deux rôles limités pour les personnes (RBAC) | `k8s/base/rbac.yaml` |
 | Conteneurs sans root, sans privilèges, avec un disque en lecture seule | `k8s/base/*.yaml` |
 
@@ -118,7 +154,7 @@ Chaque service est seul propriétaire de ses données :
 - Chaque base est sur un réseau Docker privé : `user-service` ne peut pas joindre `parking-db`.
 - Pour lire les données d'un autre service, il faut passer par son API (gRPC) ou ses événements.
 - Il n'y a pas de clé étrangère entre deux bases. Une réservation garde `user_id`, `vehicle_id`
-  et une copie de la plaque, vérifiés par gRPC au moment de réserver.
+  et une copie de la plaque. `user_id` vient du jeton de connexion ; le véhicule est vérifié par gRPC.
 - Une panne reste isolée : sans `parking-db`, les parkings répondent 503 mais les utilisateurs
   et les notifications fonctionnent toujours.
 
@@ -156,6 +192,7 @@ src/
   schemas.py    modèles Pydantic
   models.py     tables de la base
   db.py         connexion à PostgreSQL
+  auth.py       qui fait la requête : vérifie le jeton (même fichier dans les trois services)
   errors.py     erreurs métier et leur code HTTP
   config.py     variables d'environnement
 tests/
