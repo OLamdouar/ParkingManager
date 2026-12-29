@@ -25,7 +25,7 @@ d'utilisateur disponible, l'arrivée est comptée dans `dropped_iterations` : ce
 ## Lancer
 
 Il faut Python 3, Docker, le cluster préparé (`python scripts/setup_cluster.py`) et les images des versions
-testées. k6 n'a pas besoin d'être installé : il tourne dans Docker.
+testées, 2.6.0 et 2.7.0 (téléchargées de Docker Hub si elles ne sont pas sur la machine). k6 n'a pas besoin d'être installé : il tourne dans Docker.
 
 ```bash
 # Essai rapide de tous les montages, environ une minute chacun
