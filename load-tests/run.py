@@ -297,8 +297,7 @@ def k6(env, scenario, run_id, out, smoke):
         "STADIUM_PARKINGS": STADIUM_PARKINGS,
         "PARKINGS": STADIUM_PARKINGS + OTHER_PARKINGS,
     }
-    if os.getenv("PEAK"):
-        settings["PEAK"] = os.environ["PEAK"]
+    settings |= {name: os.environ[name] for name in ("PEAK", "HOLD") if os.getenv(name)}
     run(
         *("docker", "run", "--rm", "--name", f"k6-{run_id}", "--network", env.network),
         *("--cpuset-cpus", K6_CPUS, "--user", "0", "-v", f"{HERE / 'k6'}:/scripts:ro", "-v", f"{out}:/out"),
