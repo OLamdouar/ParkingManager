@@ -32,6 +32,7 @@ function visit(user) {
 
 export default function () {
   const user = app.nextUser()
+  app.arrive(user)
   visit(user) // le matin
   visit(user) // le soir
 }

@@ -11,7 +11,7 @@ x-postgres: &postgres
     test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
     interval: 2s
     timeout: 3s
-    retries: 30
+    retries: 60 # une base arrêtée brutalement met jusqu'à une minute à se réparer
 
 x-ready: &ready
   interval: 2s
@@ -19,6 +19,19 @@ x-ready: &ready
   retries: 30
 
 services:
+  # Crée une seule fois les clés des jetons de connexion, comme dans le docker-compose.yml principal
+  jwt-keys:
+    image: alpine/openssl
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        cd /etc/jwt
+        [ -f private/private.pem ] || openssl genpkey -algorithm ed25519 -out private/private.pem
+        openssl pkey -in private/private.pem -pubout -out public/public.pem
+        chown 1000 private/private.pem && chmod 400 private/private.pem && chmod 444 public/public.pem
+    volumes: [jwt-private:/etc/jwt/private, jwt-public:/etc/jwt/public]
+    network_mode: none
+
   redis:
     image: redis:7-alpine
     command: redis-server --appendonly yes --appendfsync always
@@ -42,7 +55,11 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://user_service:dev@user-db:5432/users
       REDIS_URL: redis://redis:6379/0
-    depends_on: { user-db: { condition: service_healthy }, redis: { condition: service_started } }
+    volumes: [jwt-private:/etc/jwt/private:ro, jwt-public:/etc/jwt/public:ro]
+    depends_on:
+      jwt-keys: { condition: service_completed_successfully }
+      user-db: { condition: service_healthy }
+      redis: { condition: service_started }
     healthcheck:
       <<: *ready
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/ready')"]
@@ -53,7 +70,11 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://notification_service:dev@notification-db:5432/notifications
       REDIS_URL: redis://redis:6379/0
-    depends_on: { notification-db: { condition: service_healthy }, redis: { condition: service_started } }
+    volumes: [jwt-public:/etc/jwt/public:ro]
+    depends_on:
+      jwt-keys: { condition: service_completed_successfully }
+      notification-db: { condition: service_healthy }
+      redis: { condition: service_started }
     healthcheck:
       <<: *ready
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/ready')"]
@@ -67,7 +88,11 @@ services:
       DATABASE_URL: postgresql+psycopg://parking_service:dev@parking-db:5432/parkings
       USER_SERVICE_GRPC_ADDR: user-service:50051
       REDIS_URL: redis://redis:6379/0
-    depends_on: { parking-db: { condition: service_healthy }, redis: { condition: service_started } }
+    volumes: [jwt-public:/etc/jwt/public:ro]
+    depends_on:
+      jwt-keys: { condition: service_completed_successfully }
+      parking-db: { condition: service_healthy }
+      redis: { condition: service_started }
     healthcheck:
       <<: *ready
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
@@ -81,3 +106,7 @@ services:
       parking-service: { condition: service_healthy }
       user-service: { condition: service_healthy }
       notification-service: { condition: service_healthy }
+
+volumes:
+  jwt-private:
+  jwt-public:

@@ -1,7 +1,8 @@
 # Tests de charge (k6)
 
-Une question par étape, avec toujours les mêmes scénarios et les mêmes données de départ. Les étapes A, B et C
-utilisent les images 2.6.0, l'étape D les images 2.7.0.
+Une question par étape, avec toujours les mêmes scénarios, les mêmes données de départ et la même version de
+l'application, celle de `k8s/base/kustomization.yaml`. D'une étape à l'autre, seule la configuration change : cœurs,
+pods, autoscaling, cache.
 
 | Étape | Montages | Question |
 |---|---|---|
@@ -19,13 +20,16 @@ utilisent les images 2.6.0, l'étape D les images 2.7.0.
 | Parkings | 46 parkings de 40 places | 4 parkings de 300 places, pour environ 8 500 personnes |
 | Chaque personne | Liste, places libres, plan, réservation, annulation, deux fois | Liste, places libres des 4 parkings, plan, réservation ; recommence si c'est complet |
 
+Neuf personnes sur dix arrivent déjà connectées, avec un jeton préparé par `run.py`. La dixième donne son mot de passe,
+ce qui demande un calcul volontairement lent à user-service.
+
 Les personnes arrivent au même rythme même si l'application ralentit, comme dans la réalité. Si k6 n'a plus
 d'utilisateur disponible, l'arrivée est comptée dans `dropped_iterations` : ces personnes n'ont pas été servies.
 
 ## Lancer
 
-Il faut Python 3, Docker, le cluster préparé (`python scripts/setup_cluster.py`) et les images des versions
-testées, 2.6.0 et 2.7.0 (téléchargées de Docker Hub si elles ne sont pas sur la machine). k6 n'a pas besoin d'être installé : il tourne dans Docker.
+Il faut Python 3, Docker, le cluster préparé (`python scripts/setup_cluster.py`) et les images de la version
+testée (téléchargées de Docker Hub si elles ne sont pas sur la machine). k6 n'a pas besoin d'être installé : il tourne dans Docker.
 
 ```bash
 # Essai rapide de tous les montages, environ une minute chacun

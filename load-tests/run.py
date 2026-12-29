@@ -32,29 +32,33 @@ import setup_cluster  # noqa: E402
 LOAD = "parking-load"  # namespace et projet Docker réservés aux tests
 K6 = "grafana/k6:2.4.0"
 K6_CPUS = "14,15"  # un cœur physique (2 threads) réservé à k6
-AUTOSCALED, CACHED = "2.6.0", "2.7.0"
+# La même version partout, celle de k8s/base : d'un montage à l'autre, seule la configuration change
+VERSION = re.search(r"newTag: ([\d.]+)", (ROOT / "k8s/base/kustomization.yaml").read_text(encoding="utf-8"))[1]
 
 # Étape A : cœurs et processus de parking-service. B : pods. C : autoscaling. D : C + cache.
 SETUPS = {
-    "A1": {"version": AUTOSCALED, "cores": 1, "workers": 1},
-    "A2": {"version": AUTOSCALED, "cores": 2, "workers": 2},
-    "A3": {"version": AUTOSCALED, "cores": 3, "workers": 3},
-    "B1": {"version": AUTOSCALED, "pods": 1, "k8s": "fixed"},
-    "B2": {"version": AUTOSCALED, "pods": 2, "k8s": "fixed"},
-    "B4": {"version": AUTOSCALED, "pods": 4, "k8s": "fixed"},
-    "C": {"version": AUTOSCALED, "pods": 2, "k8s": "autoscaling"},
-    "D": {"version": CACHED, "pods": 2, "k8s": "cache"},
+    "A1": {"cores": 1, "workers": 1},
+    "A2": {"cores": 2, "workers": 2},
+    "A3": {"cores": 3, "workers": 3},
+    "B1": {"pods": 1, "k8s": "fixed"},
+    "B2": {"pods": 2, "k8s": "fixed"},
+    "B4": {"pods": 4, "k8s": "fixed"},
+    "C": {"pods": 2, "k8s": "autoscaling"},
+    "D": {"pods": 2, "k8s": "cache"},
 }
 SCENARIOS = ("normal", "stadium")
 
 # Données de départ, identiques pour tous les tests
 USERS = 40_000  # un véhicule chacun
+PASSWORD = "mot-de-passe-des-tests"  # le même pour tous : ces comptes n'existent que dans les bases des tests
+TOKENS = HERE / ".tokens"  # ignoré par Git
 STADIUM_PARKINGS, STADIUM_SPOTS = 4, 300
 OTHER_PARKINGS, OTHER_SPOTS = 46, 40
 SEED = {
     "user-db": f"""
-        TRUNCATE users, vehicles, outbox RESTART IDENTITY CASCADE;
-        INSERT INTO users (name, email) SELECT 'User ' || i, 'user' || i || '@load.test' FROM generate_series(1, {USERS}) i;
+        TRUNCATE users, vehicles, sessions, outbox RESTART IDENTITY CASCADE;
+        INSERT INTO users (name, email, password_hash)
+        SELECT 'User ' || i, 'user' || i || '@load.test', :'password_hash' FROM generate_series(1, {USERS}) i;
         INSERT INTO vehicles (user_id, plate, vehicle_type) SELECT i, 'LT-' || i, 'car' FROM generate_series(1, {USERS}) i;
         ANALYZE;""",
     "parking-db": f"""
@@ -106,7 +110,7 @@ class Docker:
 
     def __init__(self, setup):
         self.env = {
-            "VERSION": setup["version"],
+            "VERSION": VERSION,
             "CORES": str(setup["cores"]),
             "WORKERS": str(setup["workers"]),
         }
@@ -116,17 +120,23 @@ class Docker:
 
     def deploy(self):
         Cluster.pause()
-        self.compose("up", "-d", "--wait", "--wait-timeout", "120")
+        self.compose("up", "-d", "--wait", "--wait-timeout", "240")
 
     def container(self, name):
         return f"{LOAD}-{name}-1"
+
+    @staticmethod
+    def private_key():
+        volume = f"{LOAD}_jwt-private:/key:ro"
+        image = ("--entrypoint", "cat", "alpine/openssl", "/key/private.pem")
+        return run("docker", "run", "--rm", "--network", "none", "-v", volume, *image)
 
     @staticmethod
     def pause():
         """Arrête les conteneurs, sans rien supprimer."""
         names = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={LOAD}").split()
         if names:
-            run("docker", "stop", "-t", "5", *names)
+            run("docker", "stop", "-t", "60", *names)  # une base tuée met plus d'une minute à redémarrer
 
 
 class Cluster:
@@ -171,7 +181,7 @@ class Cluster:
         text = text.replace("*.parking-manager.svc", f"*.{LOAD}.svc")
         text = re.sub(r"(hosts:\n\s*- )['\"]\*['\"]", rf"\g<1>{LOAD}.test", text)
         assert f"{LOAD}.test" in text and "ns/parking-manager" not in text
-        return re.sub(r"(image: (?:[a-z0-9]+/)?(?:[a-z-]+-service|frontend)):[\d.]+", rf"\g<1>:{self.setup['version']}", text)
+        return re.sub(r"(image: (?:[a-z0-9]+/)?(?:[a-z-]+-service|frontend)):[\d.]+", rf"\g<1>:{VERSION}", text)
 
     @staticmethod
     def wait_autoscaler():
@@ -189,6 +199,10 @@ class Cluster:
         return found.split()[0]
 
     @staticmethod
+    def private_key():
+        return setup_cluster.read_secret("jwt-private")["private.pem"]
+
+    @staticmethod
     def pause():
         """Zéro pod pour les services : ils n'utilisent plus le processeur. Les données restent."""
         if kubectl("get", "deployment", "-o", "name", check=False):
@@ -196,10 +210,41 @@ class Cluster:
             kubectl("scale", "deployment", "--all", "--replicas=0")
 
 
-def sql(env, database, query):
+# Exécuté dans l'image de user-service, pour utiliser son propre code
+SIGN = """
+import json, sys
+open("/tmp/private.pem", "w").write(sys.stdin.read())
+from src.schemas import User
+from src.services import accounts
+users, password = int(sys.argv[1]), sys.argv[2]
+tokens = [accounts.access_token(User(id=i, name="x", email="x@load.test")) for i in range(1, users + 1)]
+print(json.dumps({"password_hash": accounts._hash(password), "tokens": tokens}))
+"""
+
+
+def sign_in_everyone(env):
+    """Prépare les jetons de tous les utilisateurs : presque tout le monde arrive déjà connecté.
+
+    Les autres (1 sur 10) donnent leur mot de passe pendant le test. Renvoie l'empreinte du mot de passe.
+    """
+    settings = {"JWT_PRIVATE_KEY_FILE": "/tmp/private.pem", "ACCESS_TTL": 6 * 3600}
+    raw = run(
+        *("docker", "run", "--rm", "-i", "--network", "none"),
+        *(part for key, value in settings.items() for part in ("-e", f"{key}={value}")),
+        *(f"achrafstdioh/user-service:{VERSION}", "python", "-c", SIGN, USERS, PASSWORD),
+        stdin=env.private_key(),
+    )
+    data = json.loads(raw)
+    TOKENS.mkdir(exist_ok=True)
+    (TOKENS / "tokens.json").write_text(json.dumps(data["tokens"]), encoding="ascii")
+    return data["password_hash"]
+
+
+def sql(env, database, query, **variables):
     container = env.container(database)
     assert LOAD in container  # jamais une autre base que celles des tests
     command = 'psql -q -t -A -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+    query = "".join(f"\\set {name} '{text}'\n" for name, text in variables.items()) + query
     return run("docker", "exec", "-i", container, "sh", "-c", command, stdin=query).strip()
 
 
@@ -217,10 +262,10 @@ def wait_events(env):
     raise RuntimeError(f"événements encore en attente (à envoyer, reçus) : {current}")
 
 
-def reset(env):
+def reset(env, password_hash):
     wait_events(env)
     for database, query in SEED.items():
-        sql(env, database, query)
+        sql(env, database, query, password_hash=password_hash)
     time.sleep(CACHE_TTL)  # les valeurs du test précédent quittent le cache
 
 
@@ -297,6 +342,7 @@ def k6(env, scenario, run_id, out, smoke):
         "RUN_ID": run_id,
         "SMOKE": "1" if smoke else "0",
         "USERS": USERS,
+        "PASSWORD": PASSWORD,
         "STADIUM_PARKINGS": STADIUM_PARKINGS,
         "PARKINGS": STADIUM_PARKINGS + OTHER_PARKINGS,
     }
@@ -304,6 +350,7 @@ def k6(env, scenario, run_id, out, smoke):
     run(
         *("docker", "run", "--rm", "--name", f"k6-{run_id}", "--network", env.network),
         *("--cpuset-cpus", K6_CPUS, "--user", "0", "-v", f"{HERE / 'k6'}:/scripts:ro", "-v", f"{out}:/out"),
+        *("-v", f"{TOKENS}:/tokens:ro"),
         *(part for key, value in settings.items() for part in ("-e", f"{key}={value}")),
         *(K6, "run", "--quiet", "--out", "csv=/out/raw.csv.gz", f"/scripts/{scenario}.js"),
         timeout=900,
@@ -388,11 +435,12 @@ def one_run(setup_name, scenario, repeat, folder, smoke):
     name = f"{setup_name}-{scenario}-{repeat}"
     env = Cluster(setup) if "k8s" in setup else Docker(setup)
     env.deploy()
-    reset(env)
+    password_hash = sign_in_everyone(env)
+    reset(env, password_hash)
     if not smoke:
         # Échauffement, non mesuré : connexions ouvertes, code chargé
         k6(env, "normal", f"warm-{name}".lower(), folder / "raw" / name / "warmup", smoke=True)
-        reset(env)
+        reset(env, password_hash)
 
     raw = folder / "raw" / name
     resources = Resources(folder / f"{name}-resources.csv")
@@ -409,7 +457,7 @@ def one_run(setup_name, scenario, repeat, folder, smoke):
 
     error_rate = value(metrics, "request_errors", "rate") or value(metrics, "request_errors", "value")
     return {
-        "version": setup["version"],
+        "version": VERSION,
         "status": "problem" if problems else "ok",
         "requests": int(value(metrics, "http_reqs", "count")),
         "requests_per_s": round(value(metrics, "http_reqs", "rate"), 1),
@@ -503,7 +551,7 @@ def main():
             try:
                 row |= one_run(setup, scenario, repeat, folder, args.smoke)
             except Exception as error:  # un échec est noté, et la nuit continue
-                row |= {"version": SETUPS[setup]["version"], "status": "failed", "note": str(error)[:500]}
+                row |= {"version": VERSION, "status": "failed", "note": str(error)[:500]}
             failures += row["status"] != "ok"
             new = not runs.exists()
             with runs.open("a", newline="", encoding="utf-8") as f:
