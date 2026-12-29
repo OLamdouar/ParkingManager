@@ -23,6 +23,9 @@ navigateur ──► gateway nginx :8080
 | `user-db`, `parking-db`, `notification-db` | 5433, 5434, 5435 | Une base PostgreSQL par service |
 | `redis` | 6379 | Bus d'événements (Pub/Sub) |
 
+Pour le détail (échanges entre services, routes, tables, pannes et limites connues), voir
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), en anglais.
+
 ## Développer avec Docker Compose
 
 ```bash
