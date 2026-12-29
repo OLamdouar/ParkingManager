@@ -17,7 +17,7 @@ cancel the reservation, and read a notification about each of those two events.
 ## 1. The services
 
 There are **3 microservices** (Python 3.12, FastAPI). Each has its own PostgreSQL database. The other
-containers support them, which makes 9 containers in Docker Compose.
+containers support them, which makes 10 containers in Docker Compose.
 
 | Microservice | Responsible for | Port | Database |
 |---|---|---|---|
@@ -30,6 +30,7 @@ containers support them, which makes 9 containers in Docker Compose.
 | `gateway` (nginx) | Single entry point: sends each request to the right service | 8080 |
 | `frontend` (React) | Web interface | through the gateway |
 | `redis` | Carries the events between the services (Streams, kept on disk) | 6379 |
+| `redis-cache` | Keeps recent reads of `parking-service`, so that it asks its database less often | none |
 | `user-db`, `parking-db`, `notification-db` | One PostgreSQL database per service | 5433, 5434, 5435 |
 
 ```mermaid
@@ -46,6 +47,7 @@ flowchart LR
     R -->|"user-events"| P
     U --> UD[(user-db)]
     P --> PD[(parking-db)]
+    P -->|"reads"| C[(redis-cache)]
     N --> ND[(notification-db)]
 ```
 
@@ -55,6 +57,18 @@ services and the frontend run 2 pods each. See [Security](#9-security).
 When traffic rises, Kubernetes adds pods: up to 6 for `parking-service` and 4 for each of the other two services.
 It does so when they use more than 70% of the processor time they asked for, a quarter of a core, and removes them
 gradually once the traffic has been low for 2 minutes. The databases stay at one pod each.
+
+### The read cache
+
+When many people look at the same parkings, `parking-service` answers from `redis-cache` instead of asking its
+database again. It covers the list of parkings, their details, their free spots and their map, for 5 seconds at most.
+
+- **It does not serve outdated values.** Each value is stored with the version of its parking, and every change
+  (reservation, cancellation, edit) creates a new version. A value read just before a change but stored just
+  after it has the old version, so it is ignored.
+- **Reservations never use it.** They always check the database, inside a transaction.
+- **It is optional.** If it stops, everything is read from the database. If a change happens while it is
+  unreachable from one pod only, another pod can show the previous value for up to 5 seconds.
 
 ## 2. How the services talk to each other
 
@@ -501,9 +515,10 @@ CREATE INDEX ix_notifications_user_id ON notifications (user_id);
 | `user-service` | New reservations fail with 503. Cancelling, parkings and notifications still work. |
 | `notification-service` | Everything else works. The notifications are created when it comes back. |
 | `redis` | Everything works. The notifications and the cancellations caused by a deletion wait for its return. |
+| `redis-cache` | Everything works. Reads are answered by the database. |
 | `parking-service` | Parkings and reservations are unavailable. Users, vehicles and past notifications still work. |
 | `user-db` | Users and vehicles return 503, and so do new reservations. |
-| `parking-db` | Parkings, spots and reservations return 503. |
+| `parking-db` | Parkings, spots and reservations return 503. The cache can still answer some reads for 5 seconds. |
 | `notification-db` | Notifications return 503. New ones are created when it comes back. |
 
 [`scripts/failure_test.py`](../scripts/failure_test.py) checks this table: it kills each component in turn while
@@ -519,6 +534,7 @@ call, and reservations thanks to their key. Errors 4xx are never retried, since 
 | Browser → gateway | Reads 5 seconds, writes 10 seconds | Reads and reservations: twice, after 0.5 then 1 second. Other writes: no, a "Réessayer" button instead |
 | Gateway → service | 2 seconds to connect | Docker Compose: no. Kubernetes: twice, only if the request never reached the service |
 | `parking-service` → `user-service` (gRPC) | 3 seconds for all the attempts | Up to 4 attempts, from 0.2 to 1 second apart |
+| `parking-service` → `redis-cache` | 0.3 second | No: it reads the database, and leaves the cache alone for 5 seconds |
 | Outbox → Redis | 1 second to connect, 2 seconds to answer | Yes, every 2 seconds, without limit |
 | Listener → Redis | 2 seconds to connect | Yes, every 2 seconds, without limit |
 | Service → its database | 2 seconds to connect | No: the service returns 503 |
@@ -546,6 +562,7 @@ flowchart LR
     P -->|"mTLS, port 50051"| U
     U -->|mTLS| UD[(user-db)]
     P -->|mTLS| PD[(parking-db)]
+    P -->|mTLS| C[(redis-cache)]
     N -->|mTLS| ND[(notification-db)]
     U & P & N -->|mTLS| R[(redis)]
 ```

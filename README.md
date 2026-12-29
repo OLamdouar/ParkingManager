@@ -83,6 +83,7 @@ pendant quelques secondes.
 | `frontend` | Deployment | 2 | Sans état |
 | `user-db`, `parking-db`, `notification-db` | StatefulSet + volume | 1 | Les données survivent à la suppression du pod |
 | `redis` | Deployment + volume | 1 | Les événements en attente survivent à la suppression du pod |
+| `redis-cache` | Deployment | 1 | Cache des lectures : le perdre est sans conséquence |
 | `parking-manager` | Gateway Istio | | HTTPS, et mêmes routes que la gateway de Docker Compose |
 
 - Publier une nouvelle version : construire les images avec un nouveau tag, changer `newTag` dans

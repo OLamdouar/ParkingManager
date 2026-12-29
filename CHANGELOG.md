@@ -3,6 +3,17 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 2.7.0 (2026-12-29)
+
+Read cache: many people can look at the same parkings without asking the database each time.
+
+### Added
+- `parking-service` keeps the list of parkings, their details, free spots and maps in a separate Redis,
+  `redis-cache`, for up to 5 seconds. Any change makes the stored values unusable at once.
+- Reservations never use the cache: they always check the database.
+- Without the cache, everything is read from the database, as before.
+- `load-tests/`: setup `D`, autoscaling with the cache.
+
 ## 2.6.0 (2026-12-29)
 
 Autoscaling: more pods when traffic rises, fewer when it falls.

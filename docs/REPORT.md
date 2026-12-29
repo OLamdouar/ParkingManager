@@ -42,6 +42,7 @@ flowchart LR
     R -->|events| P
     U --> UD[(user-db)]
     P --> PD[(parking-db)]
+    P -->|reads| C[(Redis cache)]
     N --> ND[(notification-db)]
 ```
 
@@ -67,6 +68,10 @@ other services keep working.
 **No spot is reserved twice.** The free spot is selected with `FOR UPDATE SKIP LOCKED`: two simultaneous
 requests, even handled by two different pods, always take two different spots. An automated test sends 20
 simultaneous requests for 5 spots and checks that exactly 5 succeed.
+
+**Reads can come from a cache.** When everyone looks at the same parkings, `parking-service` answers from a
+separate Redis instead of its database. Each change makes the stored values unusable at once, and a
+reservation never relies on the cache: it always checks the database.
 
 The full description (routes, tables, events, failures) is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -94,7 +99,7 @@ The full description (routes, tables, events, failures) is in [ARCHITECTURE.md](
 ## 5. Security
 
 Only the connections the application needs are allowed. For example, `parking-service` can reach its own
-database, Redis and the gRPC port of `user-service`, and nothing else.
+database, the two Redis and the gRPC port of `user-service`, and nothing else.
 
 - **HTTPS** at the gateway, with a self-signed certificate because the application runs on my machine.
 - **mTLS** between all the pods, through Istio: traffic is encrypted and each side proves its identity.
@@ -105,9 +110,9 @@ database, Redis and the gRPC port of `user-service`, and nothing else.
 - **Random passwords** created in the cluster, never stored in Git.
 - **Containers** without root, without privileges and with a read-only disk.
 
-I verified it on the running cluster with a script of 50 checks. Temporary pods imitate `parking-service` with
+I verified it on the running cluster with a script of 54 checks. Temporary pods imitate `parking-service` with
 one protection missing at a time (no authorized label, no encryption, wrong identity): all their connections
-are refused, while the real identity reaches exactly its three destinations. Docker Desktop ignores network
+are refused, while the real identity reaches exactly its four destinations. Docker Desktop ignores network
 policies by default, which I only found by testing them, so the project installs the component that applies them.
 
 ## 6. Tests and continuous integration
