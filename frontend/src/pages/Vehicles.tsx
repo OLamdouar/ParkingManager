@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { api, type Vehicle, type VehicleType } from '../api'
 import { Confirm, Empty, ErrorNotice, Loading, NeedProfile, Plate, VEHICLE_LABEL } from '../components/ui'
@@ -8,13 +9,17 @@ export function Vehicles() {
   const { userId } = useSession()
   const { data, error, refetch } = useVehicles(userId)
   const reservations = useReservations(userId)
+  const queryClient = useQueryClient()
   const [deleting, setDeleting] = useState<Vehicle | null>(null)
   const remove = useAction((v: Vehicle) => api.deleteVehicle(v.id), {
     success: (_, v) => `Véhicule ${v.plate} supprimé`,
-    onSuccess: () => setDeleting(null),
+    onSuccess: () => {
+      setDeleting(null)
+      // Le service Parkings annule la réservation un instant après, quand il reçoit l'événement
+      setTimeout(() => queryClient.invalidateQueries(), 1_500)
+    },
   })
-  // Les réservations sont dans un autre service : il ne serait pas prévenu de la suppression
-  const isBooked = (v: Vehicle) => reservations.data?.some((r) => r.vehicle_id === v.id)
+  const booking = (v: Vehicle) => reservations.data?.find((r) => r.vehicle_id === v.id)
 
   return (
     <>
@@ -40,19 +45,21 @@ export function Vehicles() {
                   <li key={v.id} className="row">
                     <span className="row-main">
                       <Plate>{v.plate}</Plate>
-                      <span className="muted">{VEHICLE_LABEL[v.vehicle_type]}</span>
+                      <span className="muted">
+                        {VEHICLE_LABEL[v.vehicle_type]}
+                        {booking(v) && `, place ${booking(v)!.spot_number} réservée`}
+                      </span>
                     </span>
-                    {isBooked(v) === undefined ? (
-                      reservations.error && (
-                        <span className="muted">Suppression indisponible pour le moment</span>
-                      )
-                    ) : isBooked(v) ? (
-                      <span className="muted">Réservation en cours</span>
-                    ) : (
-                      <button type="button" className="button button-text-danger" onClick={() => setDeleting(v)}>
-                        Supprimer
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="button button-text-danger"
+                      onClick={() => {
+                        remove.reset()
+                        setDeleting(v)
+                      }}
+                    >
+                      Supprimer
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -66,10 +73,15 @@ export function Vehicles() {
           title={`Supprimer ${deleting.plate} ?`}
           action="Supprimer le véhicule"
           pending={remove.isPending}
+          error={remove.error}
           onConfirm={() => remove.mutate(deleting)}
           onClose={() => setDeleting(null)}
         >
-          Vous pourrez l'ajouter à nouveau plus tard.
+          {booking(deleting)
+            ? `Sa réservation de la place ${booking(deleting)!.spot_number} sera annulée.`
+            : reservations.data
+              ? "Vous pourrez l'ajouter à nouveau plus tard."
+              : "S'il a une réservation en cours, elle sera annulée."}
         </Confirm>
       )}
     </>
@@ -83,7 +95,6 @@ function AddVehicle({ userId }: { userId: number }) {
     {
       success: (v) => `Véhicule ${v.plate} ajouté`,
       onSuccess: () => form.current?.reset(),
-      inlineError: true,
     },
   )
   function submit(e: FormEvent<HTMLFormElement>) {

@@ -46,7 +46,7 @@ export function Reservations() {
                 <Link to={`/parkings/${r.parking_id}`}>{parkingName(r.parking_id)}</Link>
                 <Plate>{r.plate}</Plate>
               </span>
-              <button type="button" className="button button-text-danger" onClick={() => setCancelling(r)}>
+              <button type="button" className="button button-text-danger" onClick={() => { cancel.reset(); setCancelling(r) }}>
                 Annuler
               </button>
             </li>
@@ -58,6 +58,7 @@ export function Reservations() {
           title="Annuler cette réservation ?"
           action="Annuler la réservation"
           pending={cancel.isPending}
+          error={cancel.error}
           onConfirm={() => cancel.mutate(cancelling)}
           onClose={() => setCancelling(null)}
         >

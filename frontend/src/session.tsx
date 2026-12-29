@@ -13,13 +13,16 @@ const KEY = 'parking.userId'
 interface Session {
   userId: number | null
   user: User | undefined
+  /** Échec du chargement du profil. */
+  error: Error | null
+  reload: () => void
   selectUser: (id: number | null) => void
 }
 const SessionContext = createContext<Session | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<number | null>(() => Number(localStorage.getItem(KEY)) || null)
-  const { data: user, error } = useQuery({
+  const { data: user, error, refetch } = useQuery({
     queryKey: ['user', userId],
     queryFn: () => api.user(userId!),
     enabled: userId !== null,
@@ -38,7 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [missing])
 
   return (
-    <SessionContext value={{ userId, user: userId ? user : undefined, selectUser }}>
+    <SessionContext value={{ userId, user: userId ? user : undefined, error, reload: refetch, selectUser }}>
       {children}
     </SessionContext>
   )

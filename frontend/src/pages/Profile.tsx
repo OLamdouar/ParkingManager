@@ -1,23 +1,32 @@
 import { useQuery } from '@tanstack/react-query'
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type User } from '../api'
-import { ErrorNotice, Loading } from '../components/ui'
+import { Confirm, ErrorNotice, Loading } from '../components/ui'
 import { useAction } from '../queries'
 import { useSession } from '../session'
 
 export function Profile() {
-  const { user, userId, selectUser } = useSession()
+  const { user, userId, error, reload, selectUser } = useSession()
   if (userId === null) return <ChooseProfile />
   return (
     <>
       <header className="page-head">
         <h1>Mon profil</h1>
       </header>
-      {user ? <EditProfile key={user.id} user={user} /> : <Loading />}
-      <button type="button" className="button button-quiet" onClick={() => selectUser(null)}>
-        Changer de profil
-      </button>
+      {user ? (
+        <EditProfile key={user.id} user={user} />
+      ) : error ? (
+        <ErrorNotice error={error} retry={reload} />
+      ) : (
+        <Loading />
+      )}
+      <div className="actions">
+        <button type="button" className="button button-quiet" onClick={() => selectUser(null)}>
+          Changer de profil
+        </button>
+        {user && <DeleteProfile user={user} />}
+      </div>
     </>
   )
 }
@@ -63,9 +72,36 @@ function ProfileForm({
 function EditProfile({ user }: { user: User }) {
   const update = useAction((data: Omit<User, 'id'>) => api.updateUser(user.id, data), {
     success: 'Profil enregistré',
-    inlineError: true,
   })
   return <ProfileForm title="Mes informations" action="Enregistrer" user={user} mutation={update} />
+}
+
+function DeleteProfile({ user }: { user: User }) {
+  const { selectUser } = useSession()
+  const [confirming, setConfirming] = useState(false)
+  const remove = useAction(() => api.deleteUser(user.id), {
+    success: `Profil ${user.name} supprimé`,
+    onSuccess: () => selectUser(null),
+  })
+  return (
+    <>
+      <button type="button" className="button button-text-danger" onClick={() => setConfirming(true)}>
+        Supprimer mon profil
+      </button>
+      {confirming && (
+        <Confirm
+          title="Supprimer votre profil ?"
+          action="Supprimer mon profil"
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate(undefined)}
+          onClose={() => setConfirming(false)}
+        >
+          Vos véhicules seront supprimés et vos réservations en cours annulées.
+        </Confirm>
+      )}
+    </>
+  )
 }
 
 function ChooseProfile() {
@@ -78,7 +114,6 @@ function ChooseProfile() {
       selectUser(u.id)
       navigate('/vehicules')
     },
-    inlineError: true,
   })
   return (
     <>

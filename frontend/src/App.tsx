@@ -1,6 +1,7 @@
 import { Bell, CarFront, CircleUser, SquareParking, Ticket } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { ConnectionStatus } from './components/ConnectionStatus'
 import { Empty } from './components/ui'
 import { unreadCount } from './notifications'
 import { Notifications } from './pages/Notifications'
@@ -38,7 +39,7 @@ export function App() {
         </Link>
         <NavLink className="profile-link" to="/profil">
           <CircleUser size={22} aria-hidden="true" />
-          <span>{user?.name ?? 'Choisir un profil'}</span>
+          <span>{user?.name ?? (userId ? 'Mon profil' : 'Choisir un profil')}</span>
         </NavLink>
       </header>
       <nav className="tabs" aria-label="Navigation principale">
@@ -66,6 +67,7 @@ export function App() {
         </NavLink>
       </nav>
       <main id="contenu" tabIndex={-1}>
+        <ConnectionStatus />
         <Routes>
           <Route path="/" element={<Parkings />} />
           <Route path="/parkings/:id" element={<ParkingDetail />} />

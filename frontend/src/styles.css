@@ -165,14 +165,21 @@ button.bay:focus-visible { outline-color: #fff; outline-offset: -5px; }
 .empty { display: grid; justify-items: start; gap: 0.75rem; padding: 2rem 1.25rem; border: 2px dashed #9eabb3; border-radius: 10px; }
 .loading { padding: 1.5rem 0; color: var(--muted); }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: 6px; }
+.banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-bottom: 1rem; padding: 0.6rem 1rem; border-radius: 6px; background: #d5e4ec; }
+.banner-warning { background: #fdf3c0; }
 .notice-error { background: #f6e3e2; color: #7d1410; font-weight: 600; }
 
 dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 0; border-radius: 10px; color: var(--ink); overflow: auto; }
 dialog::backdrop { background: rgb(22 36 46 / 0.6); }
 .dialog-body { display: grid; gap: 1rem; padding: 1.25rem; }
 
-.toast-region { position: fixed; inset: auto 1rem calc(var(--tabbar) + 1rem + env(safe-area-inset-bottom)); z-index: 15; display: grid; justify-items: center; pointer-events: none; }
-.toast { max-width: 30rem; padding: 0.75rem 1.1rem 0.65rem; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 600; }
+.toast-region { position: fixed; inset: auto 1rem calc(var(--tabbar) + 1rem + env(safe-area-inset-bottom)); z-index: 15; display: grid; justify-items: center; gap: 0.5rem; pointer-events: none; }
+.toast { display: flex; align-items: flex-start; gap: 0.75rem; max-width: 30rem; padding: 0.75rem 0.6rem 0.65rem 1.1rem; border-radius: 6px; background: var(--ink); color: #fff; pointer-events: auto; }
+.toast-body { display: grid; gap: 0.25rem; justify-items: start; }
+.toast-action { min-height: 2.25rem; margin-top: 0.25rem; padding: 0.3rem 0.8rem 0.2rem; border: 2px solid #fff; border-radius: 6px; background: transparent; font-weight: 700; }
+.toast-close { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border: 0; border-radius: 6px; background: transparent; }
+.toast button:hover { background: rgb(255 255 255 / 0.18); }
+.toast button:focus-visible { outline-color: #fff; }
 .toast-error { background: var(--red); }
 
 @media (min-width: 48rem) {
