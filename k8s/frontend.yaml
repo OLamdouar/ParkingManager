@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: krimo685/frontend
+          image: frontend
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

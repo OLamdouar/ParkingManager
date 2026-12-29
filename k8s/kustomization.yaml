@@ -13,13 +13,13 @@ resources:
   - notification-service.yaml
   - frontend.yaml
   - ingress.yaml
-# Version déployée de chaque image
+# Version déployée de chaque image. Les noms sont ceux des images construites sur la machine.
 images:
-  - name: krimo685/user-service
-    newTag: 2.0.0
-  - name: krimo685/parking-service
-    newTag: 2.0.0
-  - name: krimo685/notification-service
-    newTag: 2.0.0
-  - name: krimo685/frontend
-    newTag: 2.0.0
+  - name: user-service
+    newTag: 2.3.0
+  - name: parking-service
+    newTag: 2.3.0
+  - name: notification-service
+    newTag: 2.3.0
+  - name: frontend
+    newTag: 2.3.0

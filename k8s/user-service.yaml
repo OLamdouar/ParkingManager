@@ -29,7 +29,7 @@ spec:
               memory: 64Mi
       containers:
         - name: user-service
-          image: krimo685/user-service
+          image: user-service
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

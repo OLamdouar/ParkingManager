@@ -30,7 +30,7 @@ spec:
               memory: 64Mi
       containers:
         - name: parking-service
-          image: krimo685/parking-service
+          image: parking-service
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

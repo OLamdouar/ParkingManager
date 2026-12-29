@@ -58,10 +58,10 @@ kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/cont
 kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller
 
 # 2. Construire les images (la version est dans k8s/kustomization.yaml)
-docker build -t krimo685/user-service:2.0.0 user-service
-docker build -t krimo685/parking-service:2.0.0 parking-service
-docker build -t krimo685/notification-service:2.0.0 notification-service
-docker build -t krimo685/frontend:2.0.0 --target production frontend
+docker build -t user-service:2.3.0 user-service
+docker build -t parking-service:2.3.0 parking-service
+docker build -t notification-service:2.3.0 notification-service
+docker build -t frontend:2.3.0 --target production frontend
 
 # 3. Déployer
 kubectl apply -k k8s
@@ -82,6 +82,8 @@ l'API peut répondre 503 pendant quelques secondes.
 - Publier une nouvelle version : construire les images avec un nouveau tag, changer `newTag` dans
   `k8s/kustomization.yaml`, puis relancer `kubectl apply -k k8s`. Les pods sont remplacés un par un.
 - Les images sont cherchées d'abord sur la machine, puis sur Docker Hub.
+- Les images construites par GitHub Actions sont publiées sur Docker Hub à chaque tag de version. Pour
+  les utiliser, ajouter `newName: <compte>/<image>` sous chaque image de `k8s/kustomization.yaml`.
 - Tout supprimer, **bases comprises** : `kubectl delete -k k8s`
 
 Pas encore fait : la sécurité (RBAC, NetworkPolicy, HTTPS). Les mots de passe des bases sont ceux
@@ -154,3 +156,12 @@ npm install
 npm test
 npm run build                      # vérifie aussi les types
 ```
+
+## Intégration continue
+
+GitHub Actions (`.github/workflows/ci.yml`) lance à chaque push sur `main` et à chaque pull request :
+les tests Python et frontend, la vérification des fichiers Kubernetes, puis la construction des images.
+
+Un tag de version (ex. `v2.4.0`) publie aussi les images sur Docker Hub, avec ce numéro et `latest`.
+Il faut pour cela la variable `DOCKERHUB_USERNAME` et le secret `DOCKERHUB_TOKEN` dans les paramètres
+du dépôt (Settings > Secrets and variables > Actions). Sans eux, les images sont seulement construites.

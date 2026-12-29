@@ -33,7 +33,7 @@ spec:
               memory: 64Mi
       containers:
         - name: notification-service
-          image: krimo685/notification-service
+          image: notification-service
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

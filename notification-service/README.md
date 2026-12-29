@@ -50,7 +50,7 @@ curl http://localhost:8002/notifications
 ## Docker
 
 ```bash
-docker build -t notification-service:1.0.0 .
-docker tag notification-service:1.0.0 krimo685/notification-service:1.0.0
-docker push krimo685/notification-service:1.0.0
+docker build -t notification-service .
 ```
+
+Les images publiées sur Docker Hub sont construites par GitHub Actions à chaque version (voir le README principal).
