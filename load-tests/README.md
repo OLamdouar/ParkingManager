@@ -16,8 +16,8 @@ pods, autoscaling, cache.
 | | `normal` | `stadium` |
 |---|---|---|
 | Situation | Journée ordinaire : une place près du travail, puis une autre le soir | Les billets d'un match sont mis en vente : tout le monde cherche une place près du stade |
-| Charge | 4 personnes par seconde pendant 4 minutes | 5 par seconde, puis 60 en 10 secondes, pendant 2 minutes, puis retour au calme |
-| Parkings | 46 parkings de 40 places | 4 parkings de 300 places, pour environ 8 500 personnes |
+| Charge | 4 personnes par seconde pendant 3 minutes | 5 par seconde, puis 40 en 10 secondes, pendant 2 minutes, puis retour au calme |
+| Parkings | 46 parkings de 40 places | 4 parkings de 300 places, pour environ 6 000 personnes |
 | Chaque personne | Liste, places libres, plan, réservation, annulation, deux fois | Liste, places libres des 4 parkings, plan, réservation ; recommence si c'est complet |
 
 Neuf personnes sur dix arrivent déjà connectées, avec un jeton préparé par `run.py`. La dixième donne son mot de passe,
@@ -43,9 +43,9 @@ python -X utf8 load-tests/run.py --session nuit-1
 - Chaque test : déployer, remettre les données à zéro, échauffement, mesure, vérification des réservations.
 - Les données normales ne sont jamais touchées : tout est dans le namespace `parking-load` et dans le projet
   Docker `parking-load`. **Leurs bases sont vidées avant chaque test.**
-- Le pic du scénario `stadium` se règle avec deux variables d'environnement : `PEAK=100` (personnes par
+- Le pic du scénario `stadium` se règle avec deux variables d'environnement : `PEAK=60` (personnes par
   seconde) et `HOLD=90s` (durée). À régler avant la nuit, sur la machine libre : le pic doit saturer `B1`, et
-  presque convenir à `C`. Garder ensuite la même valeur pour toute la session.
+  presque convenir à `C`. Sur la machine du projet : 40, car à 60 même 6 pods ne suffisaient pas. Garder ensuite la même valeur pour toute la session.
 
 ## Résultats
 
@@ -58,7 +58,12 @@ chiffres ne veulent rien dire**, ils montrent seulement que tout fonctionne.
 | `runs.csv` | Une ligne par test : débit, temps de réponse, erreurs, réservations, doubles réservations, processeur |
 | `<test>-timeline.csv` | Débit, temps de réponse et erreurs toutes les 5 secondes |
 | `<test>-resources.csv` | Conteneurs, processeur et mémoire de chaque service au cours du test |
-| `raw/` | Mesures brutes de k6, hors de Git (trop grosses) |
+| `raw/` | Mesures brutes de k6, hors de Git (trop grosses). `run.py --recompute` refait les autres fichiers à partir d'elles |
+
+`python load-tests/charts.py nuit-1` dessine les graphiques du rapport (il faut `matplotlib`).
+
+Les débits et les temps de réponse sont ceux des requêtes réussies, pendant le pic pour `stadium`. Sinon, un pod
+débordé paraîtrait très rapide : il renvoie des milliers d'erreurs en moins d'une milliseconde.
 
 Après chaque test, `run.py` compare les confirmations reçues par k6, la base et les notifications. Une double
 réservation, un parking trop plein ou une notification perdue donne `status=problem`.

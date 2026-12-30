@@ -15,7 +15,7 @@ from src.main import app
 from src.routes import health
 from src.services import listener
 from src.services.listener import consume_forever
-from src.services.notifications import handle_event, list_notifications
+from src.services.notifications import handle_event, handle_events, list_notifications
 from tests.login import as_user
 
 client = TestClient(app, headers=as_user(1))  # sans "with" : le listener Redis n'est pas démarré dans les tests
@@ -108,6 +108,18 @@ def test_values_refused_by_the_database_are_ignored():
     assert handle_event(json.dumps({**CREATED, "event_id": "abc"})) is None
 
 
+def test_events_are_saved_together():
+    twice = {**CREATED, "event_id": str(uuid.uuid4()), "reservation_id": 2}
+    refused = {**CREATED, "user_id": 10**12}
+    raws = [json.dumps(data) for data in (CREATED, twice, twice)]
+    assert [n.data["reservation_id"] for n in handle_events(raws)] == [1, 2]
+    # Un message invalide ou refusé par la base n'empêche pas les autres d'être enregistrés
+    raws = ["pas du json", json.dumps(refused), json.dumps(twice), json.dumps({**CREATED, "reservation_id": 3})]
+    assert [n.data["reservation_id"] for n in handle_events(raws)] == [3]
+    assert len(list_notifications()) == 3
+    assert handle_events([]) == handle_events(["pas du json"]) == []
+
+
 def test_old_table_is_upgraded_without_losing_data():
     n = handle_event(json.dumps(CREATED))
     with engine.begin() as conn:
@@ -134,7 +146,7 @@ class Listeners:
         for payload in payloads:
             self.redis().xadd(config.EVENT_SOURCE_STREAM, {"payload": payload})
 
-    def start(self, handler=handle_event, factory=None):
+    def start(self, handler=handle_events, factory=None):
         args = (self.stop, handler, factory or self.redis)
         thread = threading.Thread(target=consume_forever, args=args, daemon=True)
         thread.start()
@@ -201,14 +213,14 @@ def test_listener_survives_redis_outage(listeners):
 def test_event_is_retried_until_the_database_is_back(listeners):
     calls = []
 
-    def flaky(raw):
-        calls.append(raw)
+    def flaky(raws):
+        calls.append(raws)
         if len(calls) == 1:
             raise OperationalError("INSERT", {}, Exception("base arrêtée"))
 
     listeners.publish("1", "2")
     listeners.start(handler=flaky)
-    assert wait_for(lambda: calls == ["1", "1", "2"]), calls
+    assert wait_for(lambda: calls == [["1", "2"], ["1", "2"]]), calls
 
 
 def test_ready_depends_on_the_database(monkeypatch):

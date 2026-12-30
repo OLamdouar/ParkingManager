@@ -32,7 +32,7 @@ def make_client() -> redis.Redis:
 
 def consume_forever(
     stop_event: threading.Event,
-    handler: Callable[[str], object],
+    handler: Callable[[list[str]], object],
     client_factory: Callable[[], redis.Redis] = make_client,
 ) -> None:
     """Traite les événements en continu ; continue après une panne de Redis ou de la base."""
@@ -66,7 +66,7 @@ def _create_group(client: redis.Redis) -> None:
 
 
 def _consume(
-    stop_event: threading.Event, handler: Callable[[str], object], client: redis.Redis
+    stop_event: threading.Event, handler: Callable[[list[str]], object], client: redis.Redis
 ) -> None:
     stream, group = config.EVENT_SOURCE_STREAM, config.CONSUMER_GROUP
     consumer = socket.gethostname()  # nom du pod
@@ -90,11 +90,11 @@ def _consume(
         messages = reply[0][1] if reply else []
         if not messages:
             unconfirmed = False
-        for message_id, fields in messages:
-            if fields:
-                handler(fields.get("payload", ""))
-            # Un seul groupe lit ce stream : l'événement traité peut être supprimé
-            with client.pipeline(transaction=True) as pipe:
-                pipe.xack(stream, group, message_id)
-                pipe.xdel(stream, message_id)
-                pipe.execute()
+            continue
+        handler([fields.get("payload", "") for _, fields in messages if fields])
+        # Un seul groupe lit ce stream : les événements traités peuvent être supprimés
+        ids = [message_id for message_id, _ in messages]
+        with client.pipeline(transaction=True) as pipe:
+            pipe.xack(stream, group, *ids)
+            pipe.xdel(stream, *ids)
+            pipe.execute()

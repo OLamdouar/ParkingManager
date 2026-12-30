@@ -3,6 +3,7 @@
     python -X utf8 load-tests/run.py --smoke                    essai rapide : tout fonctionne ?
     python -X utf8 load-tests/run.py --session nuit-1           la vraie nuit de tests (environ 6 h)
     python -X utf8 load-tests/run.py --session nuit-1 --setups C D --scenarios stadium
+    python -X utf8 load-tests/run.py --session nuit-1 --recompute    recalcule les chiffres, sans rien relancer
 
 Relancer la même session continue où elle s'est arrêtée : un test réussi n'est jamais refait.
 
@@ -76,6 +77,8 @@ SERVICES = ("parking-service", "user-service", "notification-service")
 CREATED = "SELECT count(*) FROM notifications WHERE event = 'reservation.created'"
 CACHE_TTL = 5  # comme dans parking-service
 SECONDS = 5  # durée d'une ligne du fichier « timeline »
+# Partie du test qui compte, en secondes : le pic de `stadium`, sans le calme avant et après
+BUSY = {"normal": (0, 180), "stadium": (40, 160)}
 
 
 def log(message):
@@ -250,7 +253,7 @@ def sql(env, database, query, **variables):
 
 def wait_events(env):
     """Attend que tous les événements soient traités : plus rien à envoyer, plus rien qui arrive."""
-    previous, deadline = None, time.time() + 90
+    previous, deadline = None, time.time() + 180
     while time.time() < deadline:
         current = sql(env, "parking-db", "SELECT count(*) FROM outbox"), sql(
             env, "notification-db", "SELECT count(*) FROM notifications"
@@ -276,7 +279,6 @@ class Resources(threading.Thread):
         super().__init__(daemon=True)
         self.path, self.stopped = path, threading.Event()
         self.peak = defaultdict(float)
-        self.samples = defaultdict(list)
 
     @staticmethod
     def service(name):
@@ -322,7 +324,6 @@ class Resources(threading.Thread):
                     total[2] += float(amount[1]) * units.get(amount[2], 1)
                 for service, (count, cpu, memory) in sorted(totals.items()):
                     writer.writerow([second, service, count, round(cpu, 3), round(memory, 1)])
-                    self.samples[service].append(cpu)
                     self.peak[service] = max(self.peak[service], count)
                 f.flush()
                 self.stopped.wait(2)
@@ -330,9 +331,6 @@ class Resources(threading.Thread):
     def stop(self):
         self.stopped.set()
         self.join(timeout=40)
-
-    def cpu(self, service):
-        return round(statistics.mean(self.samples[service]), 2) if self.samples[service] else 0
 
 
 def k6(env, scenario, run_id, out, smoke):
@@ -363,22 +361,56 @@ def percentile(values, p):
     return ordered[min(len(ordered) - 1, int(len(ordered) * p))]
 
 
-def write_timeline(raw, path):
-    """Résume les mesures brutes : une ligne toutes les 5 secondes."""
-    durations, failed = defaultdict(list), defaultdict(int)
-    with gzip.open(raw, "rt", encoding="utf-8", newline="") as f:
+def measure(folder, name, scenario):
+    """Calcule les chiffres d'un test à partir des mesures brutes, et écrit sa « timeline ».
+
+    Les temps de réponse sont ceux des réponses réussies : un pod débordé peut renvoyer des milliers
+    d'erreurs en moins d'une milliseconde, qui donneraient l'air d'un service très rapide.
+    """
+    latencies, failed = defaultdict(list), defaultdict(int)
+    with gzip.open(folder / "raw" / name / "raw.csv.gz", "rt", encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             if row["metric_name"] == "http_req_duration":
-                durations[int(row["timestamp"]) // SECONDS].append(float(row["metric_value"]))
-            elif row["metric_name"] == "http_req_failed" and float(row["metric_value"]):
-                failed[int(row["timestamp"]) // SECONDS] += 1
-    with path.open("w", newline="", encoding="utf-8") as f:
+                second = int(row["timestamp"])
+                if row["expected_response"] == "true":
+                    latencies[second].append(float(row["metric_value"]))
+                else:
+                    failed[second] += 1
+    first, last = min((*latencies, *failed)), max((*latencies, *failed))
+
+    with (folder / f"{name}-timeline.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["second", "requests_per_s", "p50_ms", "p95_ms", "p99_ms", "errors"])
-        first = min(durations)
-        for bucket, values in sorted(durations.items()):
-            latencies = (round(percentile(values, p), 1) for p in (0.5, 0.95, 0.99))
-            writer.writerow([(bucket - first) * SECONDS, len(values) / SECONDS, *latencies, failed[bucket]])
+        writer.writerow(["second", "ok_per_s", "p50_ms", "p95_ms", "p99_ms", "errors_per_s"])
+        for start in range(first, last + 1, SECONDS):
+            seconds = range(start, start + SECONDS)
+            values = [v for s in seconds for v in latencies[s]]
+            shown = [round(percentile(values, p), 1) for p in (0.5, 0.95, 0.99)] if values else [""] * 3
+            errors = sum(failed[s] for s in seconds)
+            writer.writerow([start - first, len(values) / SECONDS, *shown, errors / SECONDS])
+
+    begin, end = BUSY[scenario]
+    end = min(end, last - first)
+    busy = range(first + begin, first + end)
+    values = [v for s in busy for v in latencies[s]]
+    errors = sum(failed[s] for s in busy)
+    cpu = defaultdict(list)
+    with (folder / f"{name}-resources.csv").open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            if begin + 5 <= int(row["second"]) <= end:  # docker stats donne la moyenne des secondes d'avant
+                cpu[row["service"]].append(float(row["cpu_cores"]))
+    cores = {service: statistics.mean(samples) for service, samples in cpu.items()}
+    return {
+        "ok_per_s": round(len(values) / len(busy), 1),
+        "p50_ms": round(percentile(values, 0.5), 1),
+        "p95_ms": round(percentile(values, 0.95), 1),
+        "p99_ms": round(percentile(values, 0.99), 1),
+        "error_percent": round(100 * errors / (len(values) + errors), 2),
+        "parking_cpu": round(cores.get("parking-service", 0), 2),
+        "parking_db_cpu": round(cores.get("parking-db", 0), 2),
+        "user_cpu": round(cores.get("user-service", 0), 2),
+        "istio_cpu": round(cores.get("proxies istio", 0) + cores.get("gateway", 0), 2),
+        "k6_cpu": round(cores.get("k6", 0), 2),
+    }
 
 
 def check_reservations(env, scenario, metrics):
@@ -418,9 +450,9 @@ def check_reservations(env, scenario, metrics):
 
 
 COLUMNS = (
-    "date setup scenario repeat version status requests requests_per_s p50_ms p95_ms p99_ms error_percent "
+    "date setup scenario repeat version status requests ok_per_s p50_ms p95_ms p99_ms error_percent "
     "reservations_made reservations_refused double_reservations dropped_iterations "
-    "parking_pods_max parking_cpu parking_db_cpu user_cpu k6_cpu note"
+    "parking_pods_max parking_cpu parking_db_cpu user_cpu istio_cpu k6_cpu note"
 ).split()
 
 
@@ -449,31 +481,18 @@ def one_run(setup_name, scenario, repeat, folder, smoke):
         metrics = k6(env, scenario, f"{name}-{int(time.time())}".lower(), raw, smoke)
     finally:
         resources.stop()
-    write_timeline(raw / "raw.csv.gz", folder / f"{name}-timeline.csv")
     made, refused, doubles, problems = check_reservations(env, scenario, metrics)
 
-    def duration(key):
-        return round(value(metrics, "http_req_duration", key), 1)
-
-    error_rate = value(metrics, "request_errors", "rate") or value(metrics, "request_errors", "value")
     return {
         "version": VERSION,
         "status": "problem" if problems else "ok",
         "requests": int(value(metrics, "http_reqs", "count")),
-        "requests_per_s": round(value(metrics, "http_reqs", "rate"), 1),
-        "p50_ms": duration("med"),
-        "p95_ms": duration("p(95)"),
-        "p99_ms": duration("p(99)"),
-        "error_percent": round(100 * error_rate, 3),
+        **measure(folder, name, scenario),
         "reservations_made": made,
         "reservations_refused": refused,
         "double_reservations": doubles,
         "dropped_iterations": int(value(metrics, "dropped_iterations", "count")),
         "parking_pods_max": int(resources.peak["parking-service"]),
-        "parking_cpu": resources.cpu("parking-service"),
-        "parking_db_cpu": resources.cpu("parking-db"),
-        "user_cpu": resources.cpu("user-service"),
-        "k6_cpu": resources.cpu("k6"),
         "note": problems,
     }
 
@@ -485,6 +504,18 @@ def read_runs(path):
         return list(csv.DictReader(f))
 
 
+def recompute(folder):
+    """Refait les chiffres de tous les tests à partir des mesures brutes, gardées dans raw/."""
+    rows = read_runs(folder / "runs.csv")
+    for row in rows:
+        if row["status"] != "failed":
+            row |= measure(folder, f"{row['setup']}-{row['scenario']}-{row['repeat']}", row["scenario"])
+    with (folder / "runs.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def write_summary(folder, smoke):
     """Médiane des répétitions, pour chaque montage et chaque scénario."""
     groups = defaultdict(list)
@@ -492,18 +523,21 @@ def write_summary(folder, smoke):
         if row["status"] != "failed":
             groups[row["scenario"], row["setup"]].append(row)
     shown = {
-        "Requests/s": "requests_per_s",
+        "Successful requests/s": "ok_per_s",
         "p50 (ms)": "p50_ms",
         "p95 (ms)": "p95_ms",
         "p99 (ms)": "p99_ms",
         "Errors (%)": "error_percent",
         "Reservations": "reservations_made",
-        "Users not served": "dropped_iterations",
+        "People not served": "dropped_iterations",
         "Pods (max)": "parking_pods_max",
         "CPU parking-service": "parking_cpu",
         "CPU parking-db": "parking_db_cpu",
+        "CPU Istio": "istio_cpu",
     }
-    lines = [f"# Load tests: {folder.name}", "", "Median of the runs. CPU is an average, in cores."]
+    lines = [f"# Load tests: {folder.name}", "", "Median of the runs. Response times are those of successful requests."]
+    lines += ["Rates, times, errors and CPU (average, in cores) are measured during the busy part of the test:"]
+    lines += ["the 2 minutes of the spike for `stadium`, the whole test for `normal`. The other columns cover the whole test."]
     if smoke:
         lines += ["", "**Smoke test: these numbers only show that everything works. Never use them in the report.**"]
     for scenario in SCENARIOS:
@@ -525,12 +559,17 @@ def main():
     parser.add_argument("--setups", nargs="+", default=list(SETUPS), choices=list(SETUPS))
     parser.add_argument("--scenarios", nargs="+", default=list(SCENARIOS), choices=SCENARIOS)
     parser.add_argument("--repeats", type=int)
+    parser.add_argument("--recompute", action="store_true", help="refaire les chiffres à partir des mesures brutes")
     parser.add_argument("--smoke", action="store_true", help="essais très courts, résultats à part")
     args = parser.parse_args()
     repeats = args.repeats or (1 if args.smoke else 3)
     folder = HERE / "results" / ("smoke" if args.smoke else "") / args.session
     folder.mkdir(parents=True, exist_ok=True)
     runs = folder / "runs.csv"
+    if args.recompute:
+        recompute(folder)
+        write_summary(folder, args.smoke)
+        return
     done = {(r["setup"], r["scenario"], r["repeat"]) for r in read_runs(runs) if r["status"] != "failed"}
 
     # Une répétition complète de tous les montages, puis la suivante : si la machine ralentit
@@ -560,7 +599,7 @@ def main():
                     writer.writeheader()
                 writer.writerow(row)
             write_summary(folder, args.smoke)
-            shown = ("status", "requests_per_s", "p95_ms", "error_percent", "reservations_made", "double_reservations", "note")
+            shown = ("status", "ok_per_s", "p95_ms", "error_percent", "reservations_made", "double_reservations", "note")
             log("    " + ", ".join(f"{k}={row[k]}" for k in shown if row.get(k) not in (None, "")))
     finally:
         Docker.pause()

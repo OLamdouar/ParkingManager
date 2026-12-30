@@ -10,7 +10,7 @@ export const options = {
     normal: {
       executor: 'constant-arrival-rate', // nouvelles personnes par seconde, même si l'application ralentit
       rate: app.SMOKE ? 2 : 4,
-      duration: app.SMOKE ? '15s' : '4m',
+      duration: app.SMOKE ? '15s' : '3m',
       preAllocatedVUs: app.SMOKE ? 20 : 200,
       maxVUs: app.SMOKE ? 50 : 1000,
       gracefulStop: '15s',
