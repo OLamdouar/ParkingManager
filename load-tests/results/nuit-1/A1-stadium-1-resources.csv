@@ -1,0 +1,609 @@
+second,service,containers,cpu_cores,memory_mib
+2,gateway,2,0.001,125.2
+2,notification-db,2,0.027,79.2
+2,notification-service,1,0.004,164.7
+2,parking-db,2,0.002,167.0
+2,parking-service,1,0.006,79.3
+2,proxies istio,3,0.004,106.5
+2,redis,1,0.004,6.0
+2,user-db,2,0.026,123.0
+2,user-service,1,0.009,217.7
+7,gateway,2,0.014,126.8
+7,k6,1,0.029,203.9
+7,notification-db,2,0.027,79.3
+7,notification-service,1,0.014,165.0
+7,parking-db,2,0.036,168.3
+7,parking-service,1,0.131,80.9
+7,proxies istio,3,0.004,106.5
+7,redis,1,0.004,6.8
+7,user-db,2,0.032,123.7
+7,user-service,1,0.041,217.3
+11,gateway,2,0.019,126.9
+11,k6,1,0.034,213.9
+11,notification-db,2,0.003,79.7
+11,notification-service,1,0.018,165.7
+11,parking-db,2,0.074,171.0
+11,parking-service,1,0.23,81.2
+11,proxies istio,3,0.003,106.5
+11,redis,1,0.005,6.5
+11,user-db,2,0.033,122.8
+11,user-service,1,0.051,217.3
+15,gateway,2,0.019,127.0
+15,k6,1,0.036,227.4
+15,notification-db,2,0.027,79.0
+15,notification-service,1,0.01,164.7
+15,parking-db,2,0.119,169.6
+15,parking-service,1,0.237,81.8
+15,proxies istio,3,0.003,106.5
+15,redis,1,0.002,7.3
+15,user-db,2,0.034,122.8
+15,user-service,1,0.025,216.8
+20,gateway,2,0.017,126.7
+20,k6,1,0.038,236.1
+20,notification-db,2,0.004,79.4
+20,notification-service,1,0.021,165.2
+20,parking-db,2,0.085,168.2
+20,parking-service,1,0.228,82.9
+20,proxies istio,3,0.004,106.5
+20,redis,1,0.004,6.6
+20,user-db,2,0.011,122.9
+20,user-service,1,0.19,217.1
+24,gateway,2,0.023,126.9
+24,k6,1,0.036,238.1
+24,notification-db,2,0.032,79.0
+24,notification-service,1,0.201,165.0
+24,parking-db,2,0.071,168.9
+24,parking-service,1,0.394,81.8
+24,proxies istio,3,0.004,106.5
+24,redis,1,0.005,6.6
+24,user-db,2,0.035,122.9
+24,user-service,1,0.217,216.8
+28,gateway,2,0.016,127.2
+28,k6,1,0.03,238.6
+28,notification-db,2,0.003,79.0
+28,notification-service,1,0.233,165.0
+28,parking-db,2,0.069,167.9
+28,parking-service,1,0.17,81.1
+28,proxies istio,3,0.004,106.5
+28,redis,1,0.005,6.8
+28,user-db,2,0.033,122.6
+28,user-service,1,0.279,217.3
+33,gateway,2,0.019,127.4
+33,k6,1,0.035,240.0
+33,notification-db,2,0.028,80.2
+33,notification-service,1,0.214,164.8
+33,parking-db,2,0.103,168.3
+33,parking-service,1,0.336,92.8
+33,proxies istio,3,0.004,106.5
+33,redis,1,0.006,6.1
+33,user-db,2,0.039,124.4
+33,user-service,1,0.272,217.9
+37,gateway,2,0.042,127.1
+37,k6,1,0.076,243.8
+37,notification-db,2,0.028,79.5
+37,notification-service,1,0.233,165.4
+37,parking-db,2,0.119,168.2
+37,parking-service,1,0.396,81.3
+37,proxies istio,3,0.003,106.5
+37,redis,1,0.004,7.0
+37,user-db,2,0.014,123.8
+37,user-service,1,0.056,217.3
+41,gateway,2,0.057,129.1
+41,k6,1,0.117,280.0
+41,notification-db,2,0.043,79.1
+41,notification-service,1,0.24,165.0
+41,parking-db,2,0.249,177.3
+41,parking-service,1,0.988,84.0
+41,proxies istio,3,0.003,106.5
+41,redis,1,0.005,6.3
+41,user-db,2,0.052,124.0
+41,user-service,1,0.186,246.1
+46,gateway,2,0.065,132.8
+46,k6,1,0.128,293.9
+46,notification-db,2,0.055,79.2
+46,notification-service,1,0.125,176.1
+46,parking-db,2,0.152,173.1
+46,parking-service,1,1.006,97.5
+46,proxies istio,3,0.003,106.5
+46,redis,1,0.005,6.4
+46,user-db,2,0.038,123.5
+46,user-service,1,0.138,236.5
+50,gateway,2,0.065,136.5
+50,k6,1,0.123,295.8
+50,notification-db,2,0.05,79.3
+50,notification-service,1,0.017,164.7
+50,parking-db,2,0.256,178.7
+50,parking-service,1,0.987,99.1
+50,proxies istio,3,0.004,106.5
+50,redis,1,0.005,7.1
+50,user-db,2,0.044,123.9
+50,user-service,1,0.159,236.5
+54,gateway,2,0.067,138.6
+54,k6,1,0.29,317.7
+54,notification-db,2,0.057,79.0
+54,notification-service,1,0.015,164.5
+54,parking-db,2,0.2,179.8
+54,parking-service,1,0.975,98.8
+54,proxies istio,3,0.004,106.5
+54,redis,1,0.004,6.1
+54,user-db,2,0.068,125.2
+54,user-service,1,0.134,236.3
+58,gateway,2,0.06,141.5
+58,k6,1,0.121,319.3
+58,notification-db,2,0.002,79.0
+58,notification-service,1,0.01,164.5
+58,parking-db,2,0.245,191.0
+58,parking-service,1,0.979,98.5
+58,proxies istio,3,0.005,106.5
+58,redis,1,0.004,6.9
+58,user-db,2,0.076,126.5
+58,user-service,1,0.288,247.7
+63,gateway,2,0.053,144.5
+63,k6,1,0.106,321.6
+63,notification-db,2,0.004,79.0
+63,notification-service,1,0.07,164.7
+63,parking-db,2,0.22,182.0
+63,parking-service,1,1.008,99.0
+63,proxies istio,3,0.004,106.5
+63,redis,1,0.004,7.1
+63,user-db,2,0.07,127.6
+63,user-service,1,0.194,237.0
+67,gateway,2,0.064,146.9
+67,k6,1,0.304,348.4
+67,notification-db,2,0.003,79.3
+67,notification-service,1,0.238,165.0
+67,parking-db,2,0.242,176.2
+67,parking-service,1,0.981,87.0
+67,proxies istio,3,0.004,106.5
+67,redis,1,0.004,7.4
+67,user-db,2,0.044,125.3
+67,user-service,1,0.372,256.5
+71,gateway,2,0.07,149.7
+71,k6,1,0.111,347.9
+71,notification-db,2,0.003,79.1
+71,notification-service,1,0.212,164.7
+71,parking-db,2,0.203,176.8
+71,parking-service,1,1.002,87.6
+71,proxies istio,3,0.004,106.5
+71,redis,1,0.005,6.6
+71,user-db,2,0.018,125.2
+71,user-service,1,0.355,256.0
+76,gateway,2,0.074,152.1
+76,k6,1,0.128,348.3
+76,notification-db,2,0.028,79.1
+76,notification-service,1,0.222,165.0
+76,parking-db,2,0.247,174.6
+76,parking-service,1,0.997,86.6
+76,proxies istio,3,0.003,106.5
+76,redis,1,0.005,6.1
+76,user-db,2,0.016,126.1
+76,user-service,1,0.337,256.4
+80,gateway,2,0.057,153.0
+80,k6,1,0.117,368.4
+80,notification-db,2,0.051,79.9
+80,notification-service,1,0.232,165.0
+80,parking-db,2,0.33,171.5
+80,parking-service,1,0.994,100.8
+80,proxies istio,3,0.004,106.5
+80,redis,1,0.004,6.2
+80,user-db,2,0.022,125.7
+80,user-service,1,0.229,266.6
+84,gateway,2,0.058,155.0
+84,k6,1,0.117,368.9
+84,notification-db,2,0.027,79.1
+84,notification-service,1,0.012,164.7
+84,parking-db,2,0.29,188.3
+84,parking-service,1,1.008,100.8
+84,proxies istio,3,0.007,106.5
+84,redis,1,0.004,6.4
+84,user-db,2,0.043,125.9
+84,user-service,1,0.103,255.7
+88,gateway,2,0.049,156.1
+88,k6,1,0.111,370.1
+88,notification-db,2,0.031,79.7
+88,notification-service,1,0.024,164.5
+88,parking-db,2,0.15,174.6
+88,parking-service,1,1.012,101.6
+88,proxies istio,3,0.005,106.5
+88,redis,1,0.007,6.1
+88,user-db,2,0.042,125.7
+88,user-service,1,0.11,255.9
+93,gateway,2,0.054,157.0
+93,k6,1,0.117,417.5
+93,notification-db,2,0.034,79.1
+93,notification-service,1,0.023,164.7
+93,parking-db,2,0.271,175.4
+93,parking-service,1,1.052,97.1
+93,proxies istio,3,0.004,104.2
+93,redis,1,0.006,6.7
+93,user-db,2,0.053,126.0
+93,user-service,1,0.29,256.3
+97,gateway,2,0.062,158.9
+97,k6,1,0.131,440.6
+97,notification-db,2,0.027,79.2
+97,notification-service,1,0.014,164.5
+97,parking-db,2,0.203,172.3
+97,parking-service,1,1.0,88.0
+97,proxies istio,3,0.004,104.2
+97,redis,1,0.004,6.4
+97,user-db,2,0.041,126.7
+97,user-service,1,0.317,267.8
+101,gateway,2,0.064,160.8
+101,k6,1,0.117,440.2
+101,notification-db,2,0.029,79.3
+101,notification-service,1,0.054,164.7
+101,parking-db,2,0.263,179.1
+101,parking-service,1,1.004,88.7
+101,proxies istio,3,0.003,104.3
+101,redis,1,0.005,6.7
+101,user-db,2,0.051,126.3
+101,user-service,1,0.14,256.5
+106,gateway,2,0.059,161.7
+106,k6,1,0.124,442.7
+106,notification-db,2,0.0,79.2
+106,notification-service,1,0.233,165.0
+106,parking-db,2,0.242,173.9
+106,parking-service,1,1.011,101.2
+106,proxies istio,3,0.003,104.3
+106,redis,1,0.004,6.2
+106,user-db,2,0.05,125.9
+106,user-service,1,0.336,256.2
+110,gateway,2,0.06,164.4
+110,k6,1,0.12,488.7
+110,notification-db,2,0.029,79.7
+110,notification-service,1,0.226,164.7
+110,parking-db,2,0.228,170.8
+110,parking-service,1,0.993,102.4
+110,proxies istio,3,0.004,104.3
+110,redis,1,0.005,7.2
+110,user-db,2,0.05,125.2
+110,user-service,1,0.38,256.2
+114,gateway,2,0.052,165.1
+114,k6,1,0.445,526.4
+114,notification-db,2,0.032,79.5
+114,notification-service,1,0.084,175.3
+114,parking-db,2,0.176,183.3
+114,parking-service,1,0.982,102.1
+114,proxies istio,3,0.004,104.3
+114,redis,1,0.003,6.2
+114,user-db,2,0.072,126.3
+114,user-service,1,0.07,256.5
+118,gateway,2,0.058,168.4
+118,k6,1,0.137,526.2
+118,notification-db,2,0.029,79.6
+118,notification-service,1,0.018,164.5
+118,parking-db,2,0.171,180.2
+118,parking-service,1,1.044,100.8
+118,proxies istio,3,0.005,104.8
+118,redis,1,0.006,6.2
+118,user-db,2,0.072,125.4
+118,user-service,1,0.141,255.5
+123,gateway,2,0.067,170.7
+123,k6,1,0.164,527.2
+123,notification-db,2,0.0,79.2
+123,notification-service,1,0.005,164.7
+123,parking-db,2,0.22,180.0
+123,parking-service,1,1.02,88.4
+123,proxies istio,3,0.004,104.3
+123,redis,1,0.004,6.6
+123,user-db,2,0.091,126.7
+123,user-service,1,0.176,255.5
+127,gateway,2,0.077,172.0
+127,k6,1,0.176,541.9
+127,notification-db,2,0.0,79.2
+127,notification-service,1,0.004,164.5
+127,parking-db,2,0.229,179.9
+127,parking-service,1,0.977,88.9
+127,proxies istio,3,0.004,104.3
+127,redis,1,0.004,6.9
+127,user-db,2,0.02,126.4
+127,user-service,1,0.112,256.3
+131,gateway,2,0.071,175.2
+131,k6,1,0.169,586.1
+131,notification-db,2,0.025,80.4
+131,notification-service,1,0.004,164.6
+131,parking-db,2,0.231,177.6
+131,parking-service,1,0.991,88.2
+131,proxies istio,3,0.003,104.3
+131,redis,1,0.004,6.1
+131,user-db,2,0.02,125.9
+131,user-service,1,0.119,256.8
+136,gateway,2,0.091,176.4
+136,k6,1,0.507,643.4
+136,notification-db,2,0.03,79.3
+136,notification-service,1,0.005,165.1
+136,parking-db,2,0.263,173.6
+136,parking-service,1,1.01,101.6
+136,proxies istio,3,0.003,104.3
+136,redis,1,0.004,6.9
+136,user-db,2,0.025,126.5
+136,user-service,1,0.309,256.3
+140,gateway,2,0.139,179.2
+140,k6,1,0.289,646.0
+140,notification-db,2,0.074,79.6
+140,notification-service,1,0.115,164.9
+140,parking-db,2,0.212,177.5
+140,parking-service,1,1.052,101.5
+140,proxies istio,3,0.004,104.3
+140,redis,1,0.004,6.4
+140,user-db,2,0.029,126.0
+140,user-service,1,0.442,256.1
+144,gateway,2,0.123,181.5
+144,k6,1,0.244,648.0
+144,notification-db,2,0.06,79.8
+144,notification-service,1,0.247,165.6
+144,parking-db,2,0.154,172.8
+144,parking-service,1,1.034,101.6
+144,proxies istio,3,0.005,104.3
+144,redis,1,0.004,6.4
+144,user-db,2,0.046,126.2
+144,user-service,1,0.329,268.6
+148,gateway,2,0.121,182.7
+148,k6,1,0.246,656.8
+148,notification-db,2,0.034,79.2
+148,notification-service,1,0.204,176.8
+148,parking-db,2,0.207,178.7
+148,parking-service,1,1.042,87.5
+148,proxies istio,3,0.006,104.3
+148,redis,1,0.005,6.6
+148,user-db,2,0.048,125.7
+148,user-service,1,0.225,257.8
+153,gateway,2,0.119,183.2
+153,k6,1,0.256,705.6
+153,notification-db,2,0.026,79.2
+153,notification-service,1,0.01,164.9
+153,parking-db,2,0.187,181.3
+153,parking-service,1,1.011,88.5
+153,proxies istio,3,0.004,104.3
+153,redis,1,0.004,6.2
+153,user-db,2,0.074,126.1
+153,user-service,1,0.165,253.0
+157,gateway,2,0.127,186.8
+157,k6,1,0.264,771.8
+157,notification-db,2,0.029,79.0
+157,notification-service,1,0.011,166.2
+157,parking-db,2,0.188,177.8
+157,parking-service,1,0.991,89.5
+157,proxies istio,3,0.004,104.7
+157,redis,1,0.004,6.7
+157,user-db,2,0.043,126.0
+157,user-service,1,0.16,254.2
+162,gateway,2,0.126,187.2
+162,k6,1,0.238,794.8
+162,notification-db,2,0.0,79.0
+162,notification-service,1,0.004,167.0
+162,parking-db,2,0.237,176.9
+162,parking-service,1,0.998,102.2
+162,proxies istio,3,0.003,104.7
+162,redis,1,0.005,6.5
+162,user-db,2,0.051,125.4
+162,user-service,1,0.455,254.6
+166,gateway,2,0.13,188.9
+166,k6,1,0.256,795.8
+166,notification-db,2,0.0,78.9
+166,notification-service,1,0.003,167.1
+166,parking-db,2,0.228,174.6
+166,parking-service,1,0.995,103.3
+166,proxies istio,3,0.003,104.6
+166,redis,1,0.004,6.6
+166,user-db,2,0.055,125.6
+166,user-service,1,0.188,255.9
+170,gateway,2,0.109,187.4
+170,k6,1,0.242,797.1
+170,notification-db,2,0.026,78.9
+170,notification-service,1,0.16,167.2
+170,parking-db,2,0.238,177.2
+170,parking-service,1,0.988,102.9
+170,proxies istio,3,0.003,104.6
+170,redis,1,0.005,6.6
+170,user-db,2,0.025,125.3
+170,user-service,1,0.336,254.8
+174,gateway,2,0.116,187.1
+174,k6,1,0.217,802.7
+174,notification-db,2,0.025,79.0
+174,notification-service,1,0.239,168.3
+174,parking-db,2,0.192,173.9
+174,parking-service,1,1.022,99.3
+174,proxies istio,3,0.004,104.6
+174,redis,1,0.004,6.4
+174,user-db,2,0.078,124.5
+174,user-service,1,0.388,254.7
+178,gateway,2,0.106,185.9
+178,k6,1,0.219,805.9
+178,notification-db,2,0.0,78.9
+178,notification-service,1,0.005,167.7
+178,parking-db,2,0.187,173.8
+178,parking-service,1,1.016,90.6
+178,proxies istio,3,0.006,104.9
+178,redis,1,0.005,6.6
+178,user-db,2,0.076,124.4
+178,user-service,1,0.261,254.2
+183,gateway,2,0.09,185.2
+183,k6,1,0.192,850.5
+183,notification-db,2,0.0,79.0
+183,notification-service,1,0.003,167.7
+183,parking-db,2,0.24,172.9
+183,parking-service,1,0.974,90.0
+183,proxies istio,3,0.003,104.6
+183,redis,1,0.003,6.4
+183,user-db,2,0.047,126.1
+183,user-service,1,0.099,254.7
+187,gateway,2,0.084,183.1
+187,k6,1,0.168,870.5
+187,notification-db,2,0.025,79.2
+187,notification-service,1,0.003,167.8
+187,parking-db,2,0.224,177.2
+187,parking-service,1,1.0,89.6
+187,proxies istio,3,0.004,104.6
+187,redis,1,0.004,6.4
+187,user-db,2,0.026,129.7
+187,user-service,1,0.103,255.4
+192,gateway,2,0.078,182.2
+192,k6,1,0.163,869.2
+192,notification-db,2,0.027,79.0
+192,notification-service,1,0.003,168.0
+192,parking-db,2,0.287,175.6
+192,parking-service,1,1.01,103.4
+192,proxies istio,3,0.003,104.6
+192,redis,1,0.004,6.1
+192,user-db,2,0.021,128.9
+192,user-service,1,0.077,255.2
+196,gateway,2,0.056,180.0
+196,k6,1,0.117,869.1
+196,notification-db,2,0.026,79.0
+196,notification-service,1,0.004,168.0
+196,parking-db,2,0.217,173.1
+196,parking-service,1,0.984,103.6
+196,proxies istio,3,0.003,104.6
+196,redis,1,0.003,6.3
+196,user-db,2,0.045,129.6
+196,user-service,1,0.061,255.9
+200,gateway,2,0.046,177.6
+200,k6,1,0.099,868.3
+200,notification-db,2,0.064,79.5
+200,notification-service,1,0.138,167.8
+200,parking-db,2,0.158,177.2
+200,parking-service,1,0.985,104.3
+200,proxies istio,3,0.004,104.6
+200,redis,1,0.003,6.3
+200,user-db,2,0.044,129.1
+200,user-service,1,0.214,255.5
+204,gateway,2,0.049,176.1
+204,k6,1,0.106,868.1
+204,notification-db,2,0.049,78.9
+204,notification-service,1,0.241,168.4
+204,parking-db,2,0.196,174.8
+204,parking-service,1,1.005,91.2
+204,proxies istio,3,0.007,104.6
+204,redis,1,0.004,6.1
+204,user-db,2,0.044,128.1
+204,user-service,1,0.308,256.1
+208,gateway,2,0.052,174.9
+208,k6,1,0.112,868.8
+208,notification-db,2,0.028,78.9
+208,notification-service,1,0.137,178.8
+208,parking-db,2,0.267,179.9
+208,parking-service,1,1.026,91.4
+208,proxies istio,3,0.005,105.1
+208,redis,1,0.003,6.1
+208,user-db,2,0.083,127.8
+208,user-service,1,0.101,254.7
+213,gateway,2,0.052,173.3
+213,k6,1,0.119,868.6
+213,notification-db,2,0.031,78.9
+213,notification-service,1,0.176,168.1
+213,parking-db,2,0.175,173.5
+213,parking-service,1,1.01,105.0
+213,proxies istio,3,0.004,104.6
+213,redis,1,0.003,6.3
+213,user-db,2,0.073,129.7
+213,user-service,1,0.223,255.6
+217,gateway,2,0.047,169.7
+217,k6,1,0.119,868.3
+217,notification-db,2,0.0,78.9
+217,notification-service,1,0.004,168.0
+217,parking-db,2,0.205,176.0
+217,parking-service,1,1.0,105.1
+217,proxies istio,3,0.004,104.6
+217,redis,1,0.004,6.3
+217,user-db,2,0.048,129.0
+217,user-service,1,0.105,255.5
+222,gateway,2,0.05,167.8
+222,k6,1,0.094,867.8
+222,notification-db,2,0.0,78.9
+222,notification-service,1,0.004,167.8
+222,parking-db,2,0.311,174.4
+222,parking-service,1,0.981,105.5
+222,proxies istio,3,0.003,104.6
+222,redis,1,0.004,6.3
+222,user-db,2,0.044,129.2
+222,user-service,1,0.291,256.5
+226,gateway,2,0.038,167.1
+226,k6,1,0.084,868.1
+226,notification-db,2,0.0,78.9
+226,notification-service,1,0.004,168.0
+226,parking-db,2,0.191,180.8
+226,parking-service,1,0.982,106.5
+226,proxies istio,3,0.003,104.6
+226,redis,1,0.004,6.3
+226,user-db,2,0.014,129.6
+226,user-service,1,0.06,256.5
+230,gateway,2,0.035,166.3
+230,k6,1,0.077,868.1
+230,notification-db,2,0.027,79.4
+230,notification-service,1,0.14,167.8
+230,parking-db,2,0.216,174.8
+230,parking-service,1,1.012,104.5
+230,proxies istio,3,0.003,104.6
+230,redis,1,0.003,6.3
+230,user-db,2,0.014,127.9
+230,user-service,1,0.159,255.8
+234,gateway,2,0.057,165.9
+234,k6,1,0.097,869.8
+234,notification-db,2,0.025,79.2
+234,notification-service,1,0.244,169.2
+234,parking-db,2,0.166,169.5
+234,parking-service,1,0.991,92.1
+234,proxies istio,3,0.006,104.6
+234,redis,1,0.003,6.1
+234,user-db,2,0.041,128.5
+234,user-service,1,0.302,256.4
+238,gateway,2,0.047,163.4
+238,k6,1,0.088,870.5
+238,notification-db,2,0.0,78.9
+238,notification-service,1,0.244,181.2
+238,parking-db,2,0.275,180.5
+238,parking-service,1,1.035,91.7
+238,proxies istio,3,0.005,107.0
+238,redis,1,0.003,6.3
+238,user-db,2,0.044,129.3
+238,user-service,1,0.301,268.7
+243,gateway,2,0.053,162.0
+243,k6,1,0.653,872.3
+243,notification-db,2,0.018,82.5
+243,notification-service,1,0.004,168.5
+243,parking-db,2,0.281,173.9
+243,parking-service,1,0.998,102.0
+243,proxies istio,3,0.004,107.0
+243,redis,1,0.003,6.3
+243,user-db,2,0.04,128.9
+243,user-service,1,0.138,265.8
+247,gateway,2,0.064,162.0
+247,k6,1,0.083,873.8
+247,notification-db,2,0.025,80.0
+247,notification-service,1,0.003,168.3
+247,parking-db,2,0.198,169.9
+247,parking-service,1,1.002,102.6
+247,proxies istio,3,0.004,107.0
+247,redis,1,0.003,6.3
+247,user-db,2,0.007,128.6
+247,user-service,1,0.033,256.2
+251,gateway,2,0.051,155.9
+251,k6,1,0.088,872.7
+251,notification-db,2,0.024,79.4
+251,notification-service,1,0.004,168.6
+251,parking-db,2,0.266,171.1
+251,parking-service,1,0.951,102.5
+251,proxies istio,3,0.003,107.0
+251,redis,1,0.003,6.1
+251,user-db,2,0.042,131.1
+251,user-service,1,0.259,256.3
+256,gateway,2,0.044,150.2
+256,k6,1,0.082,872.8
+256,notification-db,2,0.025,79.2
+256,notification-service,1,0.003,168.8
+256,parking-db,2,0.177,167.6
+256,parking-service,1,0.977,102.7
+256,proxies istio,3,0.003,107.0
+256,redis,1,0.003,6.1
+256,user-db,2,0.035,128.7
+256,user-service,1,0.051,255.9
+261,gateway,2,0.021,130.2
+261,notification-db,2,0.038,79.0
+261,notification-service,1,0.028,182.0
+261,parking-db,2,0.162,165.4
+261,parking-service,1,1.037,98.8
+261,proxies istio,3,0.003,107.0
+261,redis,1,0.003,6.3
+261,user-db,2,0.032,128.1
+261,user-service,1,0.323,256.0

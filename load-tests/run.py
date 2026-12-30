@@ -547,7 +547,7 @@ def write_summary(folder, smoke):
         lines += ["", f"## {scenario}", "", f"| Setup | Runs | {' | '.join(shown)} | Double reservations |"]
         lines.append("|---" * (len(shown) + 3) + "|")
         for setup, runs in rows:
-            medians = (f"{statistics.median(float(r[c]) for r in runs):g}" for c in shown.values())
+            medians = (f"{statistics.median(float(r[c]) for r in runs):.4g}" for c in shown.values())
             doubles = sum(int(r["double_reservations"]) for r in runs)
             lines.append(f"| {setup} | {len(runs)} | {' | '.join(medians)} | {doubles} |")
     (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

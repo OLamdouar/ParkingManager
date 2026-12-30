@@ -49,6 +49,13 @@ python -X utf8 load-tests/run.py --session nuit-1
 
 ## Résultats
 
+Les résultats commentés sont dans le [rapport](../docs/REPORT.md#7-load-tests).
+
+| Session | Version | Contenu |
+|---|---|---|
+| `nuit-1` | 3.0.2 | Les deux scénarios, deux fois. Le débit de `stadium` y varie d'un test à l'autre : les connexions à la base étaient sans cesse rouvertes |
+| `nuit-2` | 3.0.3 | `stadium` seulement, après la correction. **C'est elle qui compte pour ce scénario** |
+
 Dans `load-tests/results/<session>/`. Les essais rapides vont dans `results/smoke/`, hors de Git : **leurs
 chiffres ne veulent rien dire**, ils montrent seulement que tout fonctionne.
 
@@ -60,7 +67,7 @@ chiffres ne veulent rien dire**, ils montrent seulement que tout fonctionne.
 | `<test>-resources.csv` | Conteneurs, processeur et mémoire de chaque service au cours du test |
 | `raw/` | Mesures brutes de k6, hors de Git (trop grosses). `run.py --recompute` refait les autres fichiers à partir d'elles |
 
-`python load-tests/charts.py nuit-1` dessine les graphiques du rapport (il faut `matplotlib`).
+`python load-tests/charts.py nuit-2` dessine les graphiques du rapport (il faut `matplotlib`).
 
 Les débits et les temps de réponse sont ceux des requêtes réussies, pendant le pic pour `stadium`. Sinon, un pod
 débordé paraîtrait très rapide : il renvoie des milliers d'erreurs en moins d'une milliseconde.

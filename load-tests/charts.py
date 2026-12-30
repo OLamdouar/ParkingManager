@@ -1,6 +1,6 @@
 """Dessine les graphiques du rapport à partir des résultats (il faut matplotlib : pip install matplotlib).
 
-    python -X utf8 load-tests/charts.py nuit-1
+    python -X utf8 load-tests/charts.py nuit-2
 """
 import csv
 import statistics
@@ -24,9 +24,10 @@ LABELS = {
     "B2": "B2\n2 pods",
     "B4": "B4\n4 pods",
     "C": "C\nautoscaling",
-    "D": "D\n+ cache",
+    "D": "D\nC + cache",
 }
-# Une couleur par montage, la même dans toutes les courbes (ordre validé pour les daltoniens)
+# Une couleur par montage, la même dans toutes les courbes (ordre validé pour les daltoniens).
+# B4 est plus épais : sinon D, presque identique, le cacherait.
 COLORS = {"B2": "#257de0", "B4": "#f47230", "C": "#00b894", "D": "#f2a600"}
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
 
@@ -90,21 +91,33 @@ def series(folder, setup, scenario, suffix, column, keep=lambda row: True):
     return seconds, [statistics.median(points[s]) for s in seconds]
 
 
+def pods(folder, setup):
+    """Nombre de pods : chaque répétition garde sa dernière valeur connue entre deux mesures."""
+    runs = []
+    for path in sorted(folder.glob(f"{setup}-stadium-*-resources.csv")):
+        rows = [r for r in read(path) if r["service"] == "parking-service"]
+        runs.append([(int(r["second"]), int(float(r["containers"]))) for r in rows])
+    seconds = range(0, 245, 5)
+    # median_low : toujours un nombre entier de pods
+    counts = [statistics.median_low([([c for t, c in run if t <= s] or [run[0][1]])[-1] for run in runs]) for s in seconds]
+    return seconds, counts
+
+
 def over_time(folder, setups, path):
     panels = (
         ("Successful requests per second", "timeline", "ok_per_s", lambda row: True, 1),
         ("Response time, 95th percentile of successful requests (seconds)", "timeline", "p95_ms", lambda row: True, 1000),
-        ("Pods of parking-service", "resources", "containers", lambda row: row["service"] == "parking-service", 1),
+        ("Pods of parking-service", None, None, None, 1),
     )
     figure, axes = plt.subplots(3, 1, figsize=(9, 8.4), sharex=True, height_ratios=(3, 3, 2))
     for axis, (title, suffix, column, keep, unit) in zip(axes, panels):
         axis.axvspan(40, 160, color="#f4f4f4", linewidth=0)
         for setup in setups:
-            seconds, values = series(folder, setup, "stadium", suffix, column, keep)
-            style = {"drawstyle": "steps-post"} if suffix == "resources" else {}
-            axis.plot(seconds, [v / unit for v in values], color=COLORS[setup], linewidth=2, label=LABELS[setup].replace("\n", ": "), **style)
+            seconds, values = series(folder, setup, "stadium", suffix, column, keep) if suffix else pods(folder, setup)
+            style = {"drawstyle": "default" if suffix else "steps-post", "linewidth": 5 if setup == "B4" else 2}
+            axis.plot(seconds, [v / unit for v in values], color=COLORS[setup], label=LABELS[setup].replace("\n", ": "), **style)
         axis.set_title(title, pad=8)
-        axis.set_ylim(bottom=0)
+        axis.set_ylim(0, axis.get_ylim()[1] * 1.12)
         axis.grid(axis="y", color=GRID, linewidth=0.8)
     axes[0].text(42, axes[0].get_ylim()[1] * 0.97, "spike: 40 new people per second", color=MUTED, va="top", fontsize=9)
     axes[2].set_xlabel("Seconds since the start of the test")

@@ -73,6 +73,12 @@ Read cache: many people can look at the same parkings without asking the databas
 - Without the cache, everything is read from the database, as before.
 - `load-tests/`: setup `D`, autoscaling with the cache.
 
+### Measured
+With 3.0.3, during a two-minute spike of 40 new people per second, compared with autoscaling alone:
+- Half the answers arrive within 0.003 seconds instead of 2.7, and 95% within 0.05 seconds instead of 5.4.
+- No request fails, instead of 2.9%.
+- `parking-db` uses 60% less CPU, and `parking-service` 57% less.
+
 ## 2.6.0 (2026-12-29)
 
 Autoscaling: more pods when traffic rises, fewer when it falls.
@@ -87,6 +93,12 @@ Autoscaling: more pods when traffic rises, fewer when it falls.
 ### Changed
 - Each service pod asks for 0.25 core instead of 0.05 and can use a full core instead of half.
 - The databases accept 300 connections instead of 100, enough for the maximum number of pods.
+
+### Measured
+With 3.0.3, during a two-minute spike of 40 new people per second:
+- Compared with 2 fixed pods, 14% more successful requests (304 per second instead of 268), and 2.9% of requests fail
+  instead of 3.8%. The answers are not faster: 95% arrive within 5.4 seconds, instead of 5.2.
+- The new pods arrive about 95 seconds after the start of the spike, too late to absorb it. 4 fixed pods answer everyone.
 
 ## 2.5.0 (2026-12-29)
 
