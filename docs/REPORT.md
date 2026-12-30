@@ -77,7 +77,7 @@ simultaneous requests for 5 spots and checks that exactly 5 succeed.
 separate Redis instead of its database. Each change makes the stored values unusable at once, and a
 reservation never relies on the cache: it always checks the database.
 
-The full description (routes, tables, events, failures) is in [ARCHITECTURE.md](ARCHITECTURE.md).
+The full description starts in [ARCHITECTURE.md](ARCHITECTURE.md), which links to the routes, tables, events and failures.
 
 ## 3. Steps of the brief
 

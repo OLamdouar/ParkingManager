@@ -145,7 +145,8 @@ relancer le script et réinstaller le fichier.
 | Aucun droit sur Kubernetes pour les services, deux rôles limités pour les personnes (RBAC) | `k8s/base/rbac.yaml` |
 | Conteneurs sans root, sans privilèges, avec un disque en lecture seule | `k8s/base/*.yaml` |
 
-Le détail et les limites sont dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#9-security). Docker Compose
+Le détail est dans [docs/SECURITY.md](docs/SECURITY.md), et les limites dans
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#4-known-limits). Docker Compose
 reste un environnement de développement : HTTP et mots de passe `dev`.
 
 ## Une base de données par service
