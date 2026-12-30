@@ -116,7 +116,9 @@ spec:
               path: /health
               port: 8001
             periodSeconds: 10
-            timeoutSeconds: 3
+            # Un pod débordé répond lentement mais travaille : le redémarrer aggraverait le pic
+            timeoutSeconds: 10
+            failureThreshold: 6
           # Laisse le temps au cluster de ne plus envoyer de requêtes à un pod qui s'arrête
           lifecycle:
             preStop:
