@@ -5,7 +5,7 @@ Achraf Aouam. The first version was written with Omar Lamdouar (see [Who did wha
 Code: <https://github.com/OLamdouar/ParkingManager>
 Images: <https://hub.docker.com/u/achrafstdioh>
 
-> Draft. Still to add: load test results, and my Google labs screenshots.
+> Draft. Still to add: my Google labs screenshots.
 
 ## 1. What the application does
 
@@ -138,7 +138,82 @@ The Python tests run against a real PostgreSQL. They cover the routes, the login
 everyone's rights, the gRPC errors, the events and the simultaneous reservations. GitHub Actions runs them on every pull request, with the frontend tests, a check
 of the Kubernetes files, the build of the images, and a scan of both for known security flaws.
 
-## 7. How to run it
+## 7. Load tests
+
+I wanted to know what more cores, more pods, autoscaling and the cache each bring. [k6](https://k6.io) simulated the
+users, on two situations:
+
+- **An ordinary day**: 4 new people per second for 3 minutes, spread over 46 parkings.
+- **A stadium event**: tickets for a match go on sale. Within 10 seconds, arrivals go from 5 to 40 people per second and
+  stay there for 2 minutes. They all look for one of the 1,200 spots near the stadium.
+
+People keep arriving at the same rate even when the application slows down, as in real life. All the setups run the same
+version of the application, from the same starting data. Only the configuration changes.
+
+### Results
+
+**On an ordinary day, every setup is enough**: no errors, about 40 requests per second, and 95% of the answers in less
+than 0.23 seconds. One pod would do.
+
+**The stadium event separates them:**
+
+| | Setup | Successful requests per second | Failed requests | Half the answers within | 95% within | CPU `parking-service` (cores) | CPU `parking-db` (cores) |
+|---|---|---|---|---|---|---|---|
+| A1 | Docker, 1 core | 96 | 56.6% | 6.2 s | 9.2 s | 1.0 | 0.17 |
+| A2 | Docker, 2 cores | 288 | 0.0% | 3.3 s | 5.1 s | 2.0 | 0.31 |
+| A3 | Docker, 3 cores | 378 | 0.0% | 1.0 s | 1.9 s | 2.9 | 0.43 |
+| B1 | Kubernetes, 1 pod | 137 | 66.7% | 2.4 s | 8.0 s | 1.0 | 0.16 |
+| B2 | Kubernetes, 2 pods | 268 | 3.8% | 3.0 s | 5.2 s | 2.0 | 0.29 |
+| B4 | Kubernetes, 4 pods | 419 | 0.0% | 0.01 s | 0.07 s | 2.2 | 0.43 |
+| C | Autoscaling, 2 to 6 pods | 304 | 2.9% | 2.7 s | 5.4 s | 2.5 | 0.35 |
+| D | Autoscaling and cache | 419 | 0.0% | 0.003 s | 0.05 s | 1.1 | 0.14 |
+
+![Successful and failed requests for each setup](images/load-setups.png)
+
+- **More cores and more pods help, up to a point.** One core fails most requests. With two or three, answers
+  take seconds. Four pods answer everyone at once, using 2.2 cores out of the 4 they may use.
+- **Security has a cost.** On Kubernetes, Istio encrypts and checks the traffic, which takes 0.6 to 1.4 cores during the
+  spike. With 2 cores for `parking-service`, Docker answers 288 requests per second and Kubernetes 268.
+- **Autoscaling reacts too late for this spike.** It serves only 14% more requests than 2 fixed pods. The extra pods arrive
+  about 95 seconds after the start of a spike that lasts 120: about 65 seconds to measure the load and decide, then about
+  30 to start the pods. It suits traffic that rises over several minutes. Before a known event, it is better to raise the
+  minimum number of pods.
+- **The cache changes the most.** With the same autoscaling, half the answers take 0.003 seconds instead of 2.7,
+  no request fails, and the database uses 60% less CPU. In this situation people mostly read the same four parkings.
+
+![The stadium event second by second](images/load-timeline.png)
+
+**No spot was ever reserved twice**: 50 runs, 2.1 million requests, and after each one the script compared the
+confirmations received, the database and the notifications.
+
+### What the tests helped me fix
+
+The tests were also the first time the application met real traffic. They revealed five faults, all fixed:
+
+| Fault | Fixed in |
+|---|---|
+| `user-service` ran out of memory when many people logged in at once | 3.0.1 |
+| The HTTPS gateway ran out of memory during the spike | 3.0.1 |
+| Kubernetes restarted pods that were busy but healthy | 3.0.1 |
+| Notifications were saved one by one, more slowly than they arrived | 3.0.2 |
+| Database connections were closed and reopened all the time under load | 3.0.3 |
+
+No error message pointed to the last one. But the same setup, 4 pods, answered in 0.48 seconds in one run and 0.01 in
+the next. With busy pods, each new burst opened extra database connections and closed them just after. PostgreSQL had opened
+63,000 connections. After the fix, runs of the same setup give almost the same result, and with autoscaling the database
+uses 0.35 core instead of more than 1.
+
+### Limits of these tests
+
+- Everything, including k6, runs on one laptop with 8 cores. It cannot show what several machines would give.
+- For the stadium event, each setup ran twice with version 3.0.3 (B4 and C three times). The ordinary day ran twice per
+  setup with 3.0.2, before the last fault was fixed. That fault only appears under heavy load.
+- When too many people were already waiting, k6 could not add new ones: about 470 of 5,900 with autoscaling, 700 with 2
+  pods. The slowest setups would do even worse with everyone.
+
+All the measurements are in [`load-tests/results`](../load-tests/results).
+
+## 8. How to run it
 
 With Docker Compose, then open <http://localhost:8080>:
 
