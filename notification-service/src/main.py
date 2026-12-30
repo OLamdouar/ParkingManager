@@ -13,7 +13,7 @@ from src.db import create_tables
 from src.errors import register_error_handlers
 from src.routes import health, notifications
 from src.services.listener import consume_forever
-from src.services.notifications import handle_event
+from src.services.notifications import handle_events
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(message)s")
 
@@ -22,12 +22,12 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(messa
 async def lifespan(app: FastAPI):
     create_tables()
     stop_event = threading.Event()
-    threading.Thread(target=consume_forever, args=(stop_event, handle_event), daemon=True).start()
+    threading.Thread(target=consume_forever, args=(stop_event, handle_events), daemon=True).start()
     yield
     stop_event.set()
 
 
-app = FastAPI(title="Notification Service", version="3.0.1", lifespan=lifespan)
+app = FastAPI(title="Notification Service", version="3.0.2", lifespan=lifespan)
 
 register_error_handlers(app)
 app.include_router(health.router)

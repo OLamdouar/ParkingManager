@@ -36,11 +36,8 @@ def build_message(event: str, data: dict) -> str:
     return f"Événement {event} reçu."
 
 
-def handle_event(raw: str) -> Optional[Notification]:
-    """Enregistre un événement comme notification. Ignore les messages invalides et les doublons.
-
-    Si la base ne répond pas, l'erreur remonte au listener, qui réessaiera.
-    """
+def _read(raw: str) -> Optional[dict]:
+    """Colonnes de la notification, ou None si le message est invalide."""
     try:
         data = json.loads(raw)
         if not isinstance(data, dict):
@@ -54,23 +51,41 @@ def handle_event(raw: str) -> Optional[Notification]:
             data=data,
         )
         event_id = uuid.UUID(data["event_id"]) if "event_id" in data else None
-        with Session.begin() as db:
-            row = db.scalar(
-                insert(NotificationRow)
-                .values(event_id=event_id, **content.model_dump())
-                .on_conflict_do_nothing(index_elements=["event_id"])
-                .returning(NotificationRow)
-            )
-            notification = Notification.model_validate(row) if row else None
-    # JSON invalide, champ du mauvais type, ou valeur refusée par PostgreSQL : réessayer ne sert à rien
-    except (ValueError, TypeError, AttributeError, DataError) as exc:
+        return {"event_id": event_id, **content.model_dump()}
+    except (ValueError, TypeError, AttributeError) as exc:
         logger.warning("Message ignoré : %s", exc)
         return None
-    if notification is None:
-        logger.info("Événement %s déjà enregistré", event_id)
-        return None
-    logger.info("NOTIFICATION [%s] → %s", event, notification.message)
-    return notification
+
+
+def _save(rows: list[dict]) -> list[Notification]:
+    query = insert(NotificationRow).on_conflict_do_nothing(index_elements=["event_id"])
+    try:
+        with Session.begin() as db:
+            saved = db.scalars(query.values(rows).returning(NotificationRow))
+            return [Notification.model_validate(row) for row in saved]
+    except (ValueError, DataError) as exc:  # valeur refusée par PostgreSQL : réessayer ne sert à rien
+        if len(rows) == 1:
+            logger.warning("Message ignoré : %s", exc)
+            return []
+        return [notification for row in rows for notification in _save([row])]
+
+
+def handle_events(raws: list[str]) -> list[Notification]:
+    """Enregistre des événements comme notifications. Ignore les messages invalides et les doublons.
+
+    Tous en une seule transaction : la base attend le disque à chaque transaction, et un par un,
+    les événements arriveraient plus vite qu'ils ne sont enregistrés.
+    Si la base ne répond pas, l'erreur remonte au listener, qui réessaiera.
+    """
+    rows = [row for raw in raws if (row := _read(raw))]
+    notifications = _save(rows) if rows else []
+    for notification in notifications:
+        logger.info("NOTIFICATION [%s] → %s", notification.event, notification.message)
+    return notifications
+
+
+def handle_event(raw: str) -> Optional[Notification]:
+    return next(iter(handle_events([raw])), None)
 
 
 def list_notifications(

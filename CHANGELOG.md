@@ -3,6 +3,15 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.0.2 (2026-12-30)
+
+Notifications no longer fall behind.
+
+### Fixed
+- `notification-service` saved events one by one, waiting for the disk each time: about 7 per second on a slow disk,
+  when ordinary traffic produces 16. Notifications could arrive minutes late. It now saves up to 50 together. As before,
+  no event is lost or saved twice.
+
 ## 3.0.1 (2026-12-30)
 
 Stays up under heavy traffic. The first load test of 3.0.0 on the free laptop found these three faults.

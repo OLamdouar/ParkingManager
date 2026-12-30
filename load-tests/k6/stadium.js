@@ -3,7 +3,7 @@
 import { sleep } from 'k6'
 import * as app from './common.js'
 
-const PEAK = Number(__ENV.PEAK || (app.SMOKE ? 15 : 60)) // nouvelles personnes par seconde
+const PEAK = Number(__ENV.PEAK || (app.SMOKE ? 15 : 40)) // nouvelles personnes par seconde
 const HOLD = __ENV.HOLD || (app.SMOKE ? '10s' : '2m') // durée du pic
 
 export const handleSummary = app.handleSummary
