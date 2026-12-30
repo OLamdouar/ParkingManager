@@ -2,7 +2,7 @@
 import hashlib
 import logging
 import secrets
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -26,15 +26,15 @@ from src.services.users import EMAIL_TAKEN
 
 logger = logging.getLogger("user")
 
-# Argon2id, réglages recommandés par l'OWASP. Chaque calcul prend 19 Mio de mémoire :
-# pas plus de 4 à la fois, pour rester dans la limite du pod.
+# Argon2id, réglages recommandés par l'OWASP. Chaque calcul prend 19 Mio, que son thread garde
+# ensuite pour lui : toujours les mêmes 2 threads, sinon les 40 qui répondent aux requêtes en
+# garderaient 760 et le pod dépasserait sa limite.
 _hasher = PasswordHasher(time_cost=2, memory_cost=19_456, parallelism=1)
-_slots = threading.BoundedSemaphore(4)
+_workers = ThreadPoolExecutor(2, thread_name_prefix="password")
 
 
 def _hash(password: str) -> str:
-    with _slots:
-        return _hasher.hash(password)
+    return _workers.submit(_hasher.hash, password).result()
 
 
 # Vérifiée quand l'email est inconnu : la réponse prend le même temps, et ne dit pas si le compte existe
@@ -42,11 +42,11 @@ _UNKNOWN = _hash(secrets.token_hex())
 
 
 def _matches(password_hash: Optional[str], password: str) -> bool:
-    with _slots:
-        try:
-            return _hasher.verify(password_hash or _UNKNOWN, password) and password_hash is not None
-        except (VerificationError, InvalidHashError):
-            return False
+    try:
+        _workers.submit(_hasher.verify, password_hash or _UNKNOWN, password).result()
+        return password_hash is not None
+    except (VerificationError, InvalidHashError):
+        return False
 
 
 def register(data: Registration) -> User:

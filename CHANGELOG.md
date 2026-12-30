@@ -3,6 +3,18 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.0.1 (2026-12-30)
+
+Stays up under heavy traffic. The first load test of 3.0.0 on the free laptop found these three faults.
+
+### Fixed
+- `user-service` ran out of memory and restarted when many people logged in at the same time. For 600 logins from 40
+  threads, checking passwords now takes 58 MiB instead of 780.
+- The HTTPS gateway ran out of memory during a spike and refused every request for a few seconds. Its limit is now
+  768 MiB. Run `scripts/setup_cluster.py` again to apply it.
+- Kubernetes restarted pods that were busy but healthy, which left even fewer to answer. A pod is now restarted only
+  after about a minute without an answer.
+
 ## 3.0.0 (2026-12-29)
 
 Login, and an application that can be installed on a phone.
