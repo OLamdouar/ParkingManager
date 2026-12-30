@@ -3,6 +3,15 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.0.3 (2026-12-30)
+
+Database connections are kept open under load.
+
+### Fixed
+- Each service kept 10 database connections and opened up to 20 more during a spike, but closed those after every use.
+  Opening one costs the database far more than a read, so a short burst could leave a pod slow until traffic fell. Each
+  service now keeps up to 20 connections open. In a test of 800 reads in short bursts, it opens 20 instead of 406.
+
 ## 3.0.2 (2026-12-30)
 
 Notifications no longer fall behind.

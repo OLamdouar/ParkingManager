@@ -12,8 +12,10 @@ from src import config
 
 engine = create_engine(
     config.DATABASE_URL,
-    pool_size=10,
-    max_overflow=20,
+    # Toutes les connexions restent ouvertes. Avec `max_overflow`, celles en plus seraient fermées
+    # après chaque usage, et en rouvrir une coûte bien plus cher à la base qu'une lecture.
+    pool_size=20,
+    max_overflow=0,
     pool_pre_ping=True,  # remplace les connexions perdues (base redémarrée)
     # Répondre une erreur avant la limite de 5 secondes de l'interface
     connect_args={"connect_timeout": 2},
