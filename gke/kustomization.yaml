@@ -1,0 +1,23 @@
+# L'application sur le cluster Google : mêmes fichiers que k8s/, avec les images du dépôt Google
+# et le droit de déployer pour GitHub Actions.
+#   kubectl apply -k gke      (après un changement dans un fichier Kubernetes)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: parking-manager
+resources:
+  - ../k8s
+  - deployer.yaml
+# À changer à chaque version, avant de créer le tag : la CI vérifie que les numéros sont les mêmes
+images:
+  - name: achrafstdioh/user-service
+    newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/user-service
+    newTag: 3.1.0
+  - name: achrafstdioh/parking-service
+    newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/parking-service
+    newTag: 3.1.0
+  - name: achrafstdioh/notification-service
+    newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/notification-service
+    newTag: 3.1.0
+  - name: achrafstdioh/frontend
+    newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/frontend
+    newTag: 3.1.0

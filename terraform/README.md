@@ -25,9 +25,12 @@ Il faut aussi Docker, et un nom de domaine qui mène à l'adresse `gateway_ip` (
 gcloud components install gke-gcloud-auth-plugin
 terraform output connect          # commande à lancer : connecte kubectl au cluster
 python scripts/setup_cluster.py --gke --ip ADRESSE --domain NOM.duckdns.org   # depuis la racine du dépôt
-kubectl apply -k k8s
+kubectl apply -k k8s                       # images de Docker Hub
+kubectl apply -f gke/deployer.yaml         # GitHub Actions a le droit de mettre à jour
 kubectl -n istio-system get certificate    # READY : certificat reçu de Let's Encrypt
 ```
+
+Ensuite, chaque tag de version met le site à jour : voir « Mise en ligne automatique » dans le [README](../README.md).
 
 kubectl garde ce cluster comme cible. Revenir au cluster local : `kubectl config use-context docker-desktop`.
 

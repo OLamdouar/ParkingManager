@@ -238,6 +238,19 @@ les tests Python et frontend, la vérification des fichiers Kubernetes, puis la 
 Trivy fait échouer la vérification si un réglage Kubernetes est dangereux, ou si une image contient une
 faille grave qui a déjà une correction.
 
-Un tag de version (ex. `v2.4.0`) publie aussi les images sur Docker Hub, avec ce numéro et `latest`.
-Il faut pour cela la variable `DOCKERHUB_USERNAME` et le secret `DOCKERHUB_TOKEN` dans les paramètres
-du dépôt (Settings > Secrets and variables > Actions). Sans eux, les images sont seulement construites.
+### Mise en ligne automatique
+
+Un tag de version met à jour https://parkingmanager.duckdns.org :
+
+1. écrire le nouveau numéro dans `gke/kustomization.yaml` et le changelog, puis fusionner dans `main` ;
+2. créer le tag : `git tag v3.1.0 && git push origin v3.1.0`.
+
+GitHub Actions relance les tests, publie les images sur Google Cloud, puis remplace les pods un par un. Si la nouvelle
+version ne démarre pas ou si le site ne répond plus, `scripts/deploy.py` remet la version précédente.
+
+GitHub n'a aucun mot de passe de Google : il utilise un jeton de courte durée, accepté seulement pour un tag de
+version de ce dépôt. Dans le cluster, il peut changer la version des quatre services, et rien d'autre. Un changement
+dans les fichiers Kubernetes se fait donc à la main : `kubectl apply -k gke`.
+
+Le tag publie aussi les images sur Docker Hub si le dépôt a la variable `DOCKERHUB_USERNAME` et le secret
+`DOCKERHUB_TOKEN` (Settings > Secrets and variables > Actions).
