@@ -2,15 +2,20 @@
 
     python scripts/setup_cluster.py
     python scripts/setup_cluster.py --phone     # certificat HTTPS accepté par un téléphone du réseau local
+    python scripts/setup_cluster.py --gke --ip 35.187.4.248 --domain parkingmanager.duckdns.org
 
   1. installe Istio (gateway HTTPS, mTLS), l'application des NetworkPolicy et les mesures pour l'autoscaling ;
   2. crée un mot de passe aléatoire pour chaque base et pour Redis : aucun n'est dans Git ;
   3. crée les clés des jetons de connexion et le compte administrateur ;
   4. crée un certificat HTTPS auto-signé pour localhost.
 
+Avec --gke, pour le cluster créé par terraform/ : GKE mesure déjà les pods et applique les NetworkPolicy.
+La gateway prend l'adresse IP fixe, et Let's Encrypt fournit un certificat reconnu pour le domaine.
+
 Il faut kubectl et Docker. Rien n'est supprimé, et un secret existant est gardé. Seule exception :
 l'ancien mot de passe de développement « dev » (versions 2.4 et avant) est remplacé, dans la base aussi.
 """
+import argparse
 import base64
 import json
 import secrets
@@ -24,6 +29,7 @@ ADDONS = ROOT / "k8s" / "addons"
 PHONE_CA = ROOT / "phone-ca.crt"  # ignoré par Git
 NAMESPACE = "parking-manager"  # load-tests/run.py le remplace par celui des tests
 ISTIO_VERSION = "1.32.2"
+CERT_MANAGER_VERSION = "v1.22.0"
 DATABASES = {  # secret -> utilisateur et nom de la base
     "user-db": ("user_service", "users"),
     "parking-db": ("parking_service", "parkings"),
@@ -67,23 +73,27 @@ def read_secret(name, namespace=None):
     return {key: base64.b64decode(value).decode() for key, value in data.items()}
 
 
-def install_addons():
+def install_addons(gke_ip=None):
     ensure_namespace("istio-system")
     print(f"Istio {ISTIO_VERSION} : installation...", flush=True)
+    options = []
+    if gke_ip:
+        gateway = "values.gateways.istio-ingressgateway"
+        # Local : la gateway voit la vraie adresse IP des visiteurs
+        options = ["--set", f"{gateway}.loadBalancerIP={gke_ip}"]
+        options += ["--set", f"{gateway}.externalTrafficPolicy=Local"]
     manifest = run(
         *("docker", "run", "--rm", "-i", f"istio/istioctl:{ISTIO_VERSION}"),
-        *("manifest", "generate", "-f", "-"),
+        *("manifest", "generate", "-f", "-", *options),
         stdin=(ADDONS / "istio.yaml").read_text(encoding="utf-8"),
     )
     kubectl("apply", "--server-side", "--force-conflicts", "-f", "-", stdin=manifest)
-    kubectl("apply", "-f", str(ADDONS / "network-policies.yaml"))
-    kubectl("apply", "-f", str(ADDONS / "metrics-server.yaml"))
-    for namespace, target in (
-        ("istio-system", "deployment/istiod"),
-        ("istio-system", "deployment/istio-ingressgateway"),
-        ("kube-system", "daemonset/kube-network-policies"),
-        ("kube-system", "deployment/metrics-server"),
-    ):
+    targets = [("istio-system", "deployment/istiod"), ("istio-system", "deployment/istio-ingressgateway")]
+    if not gke_ip:
+        kubectl("apply", "-f", str(ADDONS / "network-policies.yaml"))
+        kubectl("apply", "-f", str(ADDONS / "metrics-server.yaml"))
+        targets += [("kube-system", "daemonset/kube-network-policies"), ("kube-system", "deployment/metrics-server")]
+    for namespace, target in targets:
         kubectl("-n", namespace, "rollout", "status", target, "--timeout=180s")
         print(f"  {target} prêt", flush=True)
 
@@ -226,13 +236,44 @@ def create_phone_certificate():
     print(f"  à installer sur le téléphone (certificat d'autorité) : {PHONE_CA}")
 
 
+def request_certificate(domain):
+    """Demande le certificat à Let's Encrypt. Il arrive quand le domaine mène à la gateway."""
+    print(f"cert-manager {CERT_MANAGER_VERSION} : installation...", flush=True)
+    release = "https://github.com/cert-manager/cert-manager/releases/download"
+    kubectl("apply", "--server-side", "-f", f"{release}/{CERT_MANAGER_VERSION}/cert-manager.yaml")
+    for name in ("cert-manager", "cert-manager-cainjector", "cert-manager-webhook"):
+        kubectl("-n", "cert-manager", "rollout", "status", f"deployment/{name}", "--timeout=180s")
+    body = (ADDONS / "certificate.yaml").read_text(encoding="utf-8").replace("[DOMAIN]", f"[{domain}]")
+    kubectl("apply", "-f", "-", stdin=body)
+    print(f"  certificat demandé pour {domain}")
+
+
+def parse_arguments():
+    parser = argparse.ArgumentParser(description="Prépare le cluster Kubernetes")
+    parser.add_argument("--phone", action="store_true", help="certificat pour un téléphone du réseau local")
+    parser.add_argument("--gke", action="store_true", help="cluster Google créé par terraform/")
+    parser.add_argument("--ip", help="avec --gke : adresse fixe (terraform output gateway_ip)")
+    parser.add_argument("--domain", help="avec --gke : nom de domaine qui mène à cette adresse")
+    options = parser.parse_args()
+    if options.gke and (options.phone or not (options.ip and options.domain)):
+        parser.error("--gke demande --ip et --domain, sans --phone")
+    return options
+
+
 if __name__ == "__main__":
-    print(f"Cluster : {run('kubectl', 'config', 'current-context').strip()}")
-    if "--phone" in sys.argv[1:]:
+    options = parse_arguments()
+    cluster = run("kubectl", "config", "current-context").strip()
+    print(f"Cluster : {cluster}")
+    # kubectl garde le dernier cluster utilisé : ne pas préparer l'un avec les réglages de l'autre
+    if cluster.startswith("gke_") != options.gke:
+        sys.exit("Ce cluster ne correspond pas à l'option --gke. Changer avec : kubectl config use-context NOM")
+    if options.phone:
         create_phone_certificate()
         sys.exit()
-    install_addons()
+    install_addons(options.ip)
     print("Secrets")
     create_secrets()
     create_certificate()
+    if options.gke:
+        request_certificate(options.domain)
     print("Prêt : kubectl apply -k k8s")

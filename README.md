@@ -54,6 +54,8 @@ docker compose down -v             # tout arrêter et EFFACER les bases
 
 ## Déployer sur Kubernetes (Docker Desktop)
 
+Sur Google Cloud, avec un vrai nom de domaine : voir [terraform/README.md](terraform/README.md).
+
 Prérequis : Kubernetes activé dans Docker Desktop (Settings > Kubernetes), Python 3, et les ports 80 et
 443 libres.
 
