@@ -3,6 +3,23 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.1.0 (2027-01-01)
+
+Online on Google Cloud, and updated automatically.
+
+### Added
+- The application runs on Google Kubernetes Engine at <https://parkingmanager.duckdns.org>, with a trusted HTTPS
+  certificate that renews itself.
+- `terraform/` describes all the Google Cloud infrastructure.
+- `scripts/setup_cluster.py --gke` prepares the Google cluster, and `gke/` holds its settings.
+- A version tag runs the tests, publishes the images and updates the site. If the new version does not start, the
+  previous one comes back.
+- GitHub holds no Google password: it proves its identity with a short-lived token, and may only change the version of
+  the four services.
+
+### Changed
+- `scripts/setup_cluster.py` stops when kubectl points to the other kind of cluster, local or Google.
+
 ## 3.0.3 (2026-12-30)
 
 Database connections are kept open under load.
