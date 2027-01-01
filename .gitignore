@@ -25,3 +25,10 @@ load-tests/.tokens/
 # Clés et cookies copiés pendant le développement
 *.pem
 cookies.txt
+
+# Terraform : état et réglages locaux
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan

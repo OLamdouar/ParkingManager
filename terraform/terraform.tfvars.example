@@ -1,0 +1,6 @@
+# À copier dans terraform.tfvars, ignoré par Git
+project_id = "mon-projet-123456"
+
+# Alerte de budget, facultative : gcloud billing accounts list
+# billing_account = "XXXXXX-XXXXXX-XXXXXX"
+# budget          = 50
