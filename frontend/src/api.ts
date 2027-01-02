@@ -44,6 +44,8 @@ export interface Reservation {
   vehicle_id: number
   plate: string
   vehicle_type: VehicleType
+  /** Code du billet. Absent des réservations gardées sur l'appareil par une ancienne version. */
+  code?: string
 }
 export interface Notification {
   id: number
@@ -264,6 +266,7 @@ export const api = {
       { vehicle_id: vehicleId },
       key,
     ),
+  ticket: (code: string) => request<Reservation>('GET', `/reservations/code/${encodeURIComponent(code)}`),
   cancelReservation: (id: number) => request<void>('DELETE', `/reservations/${id}`),
 
   notifications: () => request<Notification[]>('GET', '/notifications'),

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api, type User, type UserInput } from '../api'
 import { InstallApp } from '../components/InstallApp'
 import { Confirm, ErrorNotice } from '../components/ui'
@@ -20,6 +21,11 @@ export function Profile({ user }: { user: User }) {
       <EditProfile key={user.id} user={user} />
       <InstallApp />
       <div className="actions">
+        {user.is_admin && (
+          <Link className="button" to="/billet">
+            Vérifier un billet
+          </Link>
+        )}
         <button
           type="button"
           className="button button-quiet"

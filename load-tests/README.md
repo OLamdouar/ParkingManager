@@ -47,6 +47,16 @@ python -X utf8 load-tests/run.py --session nuit-1
   seconde) et `HOLD=90s` (durée). À régler avant la nuit, sur la machine libre : le pic doit saturer `B1`, et
   presque convenir à `C`. Sur la machine du projet : 40, car à 60 même 6 pods ne suffisaient pas. Garder ensuite la même valeur pour toute la session.
 
+## Sur le site en ligne
+
+```bash
+python -X utf8 load-tests/online.py     # environ 3 minutes
+```
+
+Envoie 250 lectures par seconde au site, sans rien créer, et dessine la réaction de Kubernetes dans
+`docs/images/online-spike.png`. Il faut `kubectl` connecté au cluster Google et matplotlib. Le test s'arrête seul si plus de
+20 % des demandes échouent.
+
 ## Résultats
 
 Les résultats commentés sont dans le [rapport](../docs/REPORT.md#7-load-tests).

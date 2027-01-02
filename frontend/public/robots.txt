@@ -5,4 +5,5 @@ Disallow: /api/
 Disallow: /profil
 Disallow: /reservations
 Disallow: /vehicules
+Disallow: /billet/
 Disallow: /notifications

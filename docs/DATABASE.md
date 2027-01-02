@@ -3,8 +3,8 @@
 Part of the [architecture documentation](ARCHITECTURE.md).
 
 Each service creates its missing tables at startup from its `src/models.py`. The SQL below is the
-equivalent of those models. A new column in an existing table must be added by hand: see `UPGRADES` in the
-`src/db.py` of `user-service` and `notification-service`.
+equivalent of those models. A new column in an existing table must be added by hand: see the list of `ALTER TABLE` in
+each `src/db.py`.
 
 The diagram leaves out two technical tables: `outbox` and `reservation_requests`.
 
@@ -57,6 +57,7 @@ erDiagram
         int vehicle_id UK "in user-db"
         varchar plate
         varchar vehicle_type
+        varchar code UK "ticket"
     }
     notifications {
         int id PK
@@ -133,7 +134,9 @@ CREATE TABLE reservations (
     user_id      INTEGER NOT NULL,         -- id from user-db, no foreign key
     vehicle_id   INTEGER NOT NULL UNIQUE,  -- id from user-db, no foreign key
     plate        VARCHAR(15) NOT NULL,     -- copied from user-service
-    vehicle_type VARCHAR(10) NOT NULL CHECK (vehicle_type IN ('car', 'motorcycle'))
+    vehicle_type VARCHAR(10) NOT NULL CHECK (vehicle_type IN ('car', 'motorcycle')),
+    -- ticket: 12 random characters
+    code         VARCHAR(12) NOT NULL UNIQUE DEFAULT upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12))
 );
 CREATE INDEX ix_reservations_parking_id ON reservations (parking_id);
 CREATE INDEX ix_reservations_user_id ON reservations (user_id);

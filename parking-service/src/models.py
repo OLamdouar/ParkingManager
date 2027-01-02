@@ -1,7 +1,7 @@
 """Tables de la base du service Parkings."""
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import DateTime, Enum, ForeignKey, String, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -11,6 +11,11 @@ from src.schemas import SpotStatus, VehicleType
 
 def _enum(enum_class, name: str) -> Enum:
     return Enum(enum_class, name=name, native_enum=False, create_constraint=True)
+
+
+# 12 caractères au hasard (48 bits) : impossible à deviner, contrairement au numéro de réservation.
+# Créé par la base : les réservations faites avant cette colonne en reçoivent un aussi.
+NEW_CODE = "upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12))"
 
 
 class ParkingRow(Base):
@@ -56,6 +61,7 @@ class ReservationRow(Base):
     vehicle_type: Mapped[VehicleType] = mapped_column(
         _enum(VehicleType, "reservation_vehicle_type")
     )
+    code: Mapped[str] = mapped_column(String(12), unique=True, server_default=text(NEW_CODE))
 
 
 class ReservationRequestRow(Base):

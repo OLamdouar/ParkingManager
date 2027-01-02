@@ -1,6 +1,6 @@
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Path
 
 from src import config, rate_limit
 from src.auth import Admin, Caller, SignedIn, own_or_chosen
@@ -78,6 +78,15 @@ def list_reservations(
 )
 def get_reservation(reservation_id: int, caller: SignedIn) -> Reservation:
     return _own_reservation(reservation_id, caller)
+
+
+@router.get(
+    "/reservations/code/{code}",
+    summary="Vérifier un billet, comme à l'entrée du parking (administrateur)",
+    responses=errors({404: "Billet non valable"}),
+)
+def check_ticket(code: Annotated[str, Path(max_length=20)], caller: Admin) -> Reservation:
+    return service.find_ticket(code)
 
 
 @router.delete(

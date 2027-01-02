@@ -57,6 +57,7 @@ It also exposes the gRPC method `ListVehicles` on port 50051, for other services
 | GET | `/parkings/{parking_id}/reservations` | List a parking's reservations (`limit`, `offset`) | Admin | 200 | 404 |
 | GET | `/reservations` | List my reservations (`limit`, `offset`; `user_id` for an administrator) | Logged in | 200 | |
 | GET | `/reservations/{reservation_id}` | Get a reservation | Owner | 200 | 404 |
+| GET | `/reservations/code/{code}` | Check a ticket, as at the entrance of the car park | Admin | 200 | 404 ticket not valid |
 | DELETE | `/reservations/{reservation_id}` | **Cancel a reservation** | Owner | 204 | 404 |
 
 The routes in bold publish events. The number of spots cannot be changed after

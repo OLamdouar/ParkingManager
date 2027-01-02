@@ -1,0 +1,10 @@
+{
+  "requests": 32174,
+  "failed": 0,
+  "peak_requests_per_second": 408,
+  "median_ms": 18,
+  "p95_ms": 87,
+  "pods_before": 2,
+  "pods_max": 3,
+  "cpu_max_percent": 80
+}

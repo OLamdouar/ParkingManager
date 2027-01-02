@@ -139,6 +139,15 @@ def get_reservation(reservation_id: int) -> Reservation:
         return Reservation.model_validate(row)
 
 
+def find_ticket(code: str) -> Reservation:
+    """Réservation d'un billet. Annulée, elle n'existe plus : son billet n'est plus valable."""
+    with Session() as db:
+        row = db.scalar(select(ReservationRow).where(ReservationRow.code == code.upper()))
+        if row is None:
+            raise NotFoundError("Billet non valable")
+        return Reservation.model_validate(row)
+
+
 def list_reservations(
     user_id: Optional[int] = None, limit: Optional[int] = None, offset: int = 0
 ) -> list[Reservation]:

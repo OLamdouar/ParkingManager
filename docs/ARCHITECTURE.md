@@ -220,6 +220,21 @@ reservation was made. It therefore sends an `Idempotency-Key` header, a random v
 key is saved with the reservation: the same request sent again with the same key returns the first result
 instead of an error. Keys are kept for at least a day, then deleted when the service starts.
 
+### Show and check a ticket
+
+Each reservation has a code: 12 random characters, impossible to guess, unlike the reservation number. The interface shows
+it as a QR code, with the characters below in case it cannot be scanned.
+
+- **It works offline.** The browser draws the QR code itself, from the reservations kept on the device. An underground car
+  park often has no network.
+- **The QR code is a link** to `/billet/{code}`. At the entrance, an administrator scans it with the camera of a phone, and
+  `GET /api/reservations/code/{code}` says whether it is valid, for which spot and which plate. Anyone else who scans it
+  learns nothing.
+- **A cancelled ticket stops working at once**: the reservation no longer exists, so neither does its code.
+- The code is not in the events, since no other service needs it.
+
+There is no real gate: the check page plays that part.
+
 ### Cancel a reservation
 
 `DELETE /api/reservations/{reservation_id}`

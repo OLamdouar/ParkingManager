@@ -162,6 +162,17 @@ button.bay:focus-visible { outline-color: #fff; outline-offset: -5px; }
 .spot-number { display: grid; justify-items: center; min-width: 3.5rem; font-size: 0.85rem; color: var(--muted); line-height: 1.2; }
 .spot-number b { font-size: 2rem; font-weight: 800; line-height: 1.1; color: var(--ink); }
 
+@media (max-width: 30rem) { .row-actions { flex-basis: 100%; } .row-actions > * { flex: 1; } }
+.ticket { display: grid; justify-items: center; gap: 0.75rem; }
+.qr { width: min(100%, 17rem); }
+.ticket-code { font-size: 1.35rem; font-weight: 750; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.ticket-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+.ticket-result { border-left: 8px solid; margin-bottom: 1rem; max-width: 28rem; }
+.ticket-accepted { border-color: #1c7a3e; }
+.ticket-accepted h2 { color: #1c7a3e; }
+.ticket-refused { border-color: var(--red); }
+.ticket-refused h2 { color: var(--red); }
+
 .empty { display: grid; justify-items: start; gap: 0.75rem; padding: 2rem 1.25rem; border: 2px dashed #9eabb3; border-radius: 10px; }
 .loading { padding: 1.5rem 0; color: var(--muted); }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: 6px; }
