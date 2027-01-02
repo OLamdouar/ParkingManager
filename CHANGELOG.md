@@ -3,6 +3,16 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.3.1 (2027-01-02)
+
+The pods of a service run on different machines. **Kubernetes files changed**: run `kubectl apply -k k8s` (or `-k gke`) to
+update.
+
+### Fixed
+- Both `parking-service` pods could run on the same machine, so losing it stopped reservations. Kubernetes now spreads the
+  pods of each service over the machines when there is room.
+- The gateway, the only way into the site, had a single pod. It now has two. Run `scripts/setup_cluster.py` again to get it.
+
 ## 3.3.0 (2027-01-02)
 
 A ticket with a QR code for each reservation.

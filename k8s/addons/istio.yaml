@@ -25,6 +25,17 @@ spec:
       - name: istio-ingressgateway
         enabled: true
         k8s:
+          # Seule entrée du site : deux pods, sur deux machines si possible
+          replicaCount: 2
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        istio: ingressgateway
           resources:
             requests: {cpu: 20m, memory: 64Mi}
             # Toutes les connexions passent par elle : 256Mi ne suffisaient pas pendant un pic
