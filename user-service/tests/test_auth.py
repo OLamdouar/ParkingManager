@@ -7,11 +7,11 @@ import redis
 from fastapi.testclient import TestClient
 from sqlalchemy import text, update
 
-from src import config
+from src import config, rate_limit
 from src.db import Session, create_tables, engine
 from src.main import app
 from src.models import SessionRow, UserRow
-from src.services import accounts, login_guard
+from src.services import accounts
 
 PASSWORD = "une phrase facile à retenir"
 ACCOUNT = {"name": "Omar", "email": "omar@example.com", "password": PASSWORD}
@@ -19,7 +19,7 @@ ACCOUNT = {"name": "Omar", "email": "omar@example.com", "password": PASSWORD}
 
 @pytest.fixture(autouse=True)
 def fake_redis(monkeypatch):
-    monkeypatch.setattr(login_guard, "_client", fakeredis.FakeRedis(server=fakeredis.FakeServer()))
+    monkeypatch.setattr(rate_limit, "client", fakeredis.FakeRedis(server=fakeredis.FakeServer()))
     monkeypatch.setattr(config, "COOKIE_PATH", "/")
 
 
@@ -88,7 +88,7 @@ def test_login_works_without_redis(monkeypatch):
             raise redis.ConnectionError("arrêté")
 
     browser().post("/auth/register", json=ACCOUNT)
-    monkeypatch.setattr(login_guard, "_client", Broken())
+    monkeypatch.setattr(rate_limit, "client", Broken())
     assert log_in(browser(), password="mauvais").status_code == 401
     assert log_in(browser()).status_code == 200
 

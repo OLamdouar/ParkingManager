@@ -47,7 +47,8 @@ flowchart LR
     R -->|events| P
     U --> UD[(user-db)]
     P --> PD[(parking-db)]
-    P -->|reads| C[(Redis cache)]
+    P -->|reads, counters| C[(Redis, in memory)]
+    U -->|counters| C
     N --> ND[(notification-db)]
 ```
 
@@ -114,6 +115,23 @@ cookies that JavaScript cannot read.
 key, without a call: login adds no request between services, and people already logged in are not affected if
 `user-service` stops for a few minutes. The user's id always comes from the token, so nobody can reserve, read or
 cancel in someone else's name. Only an administrator can add, edit or delete parkings.
+
+### Against bots
+
+When tickets for a match go on sale, one person with a script must not take all the spots. A server cannot know whether a
+human is behind a request, so the aim is to make cheating slow and expensive:
+
+- **Limits counted in Redis**, shared by all the pods: 60 logins per 10 minutes and 20 sign-ups per hour for an address,
+  20 reservation requests per 10 minutes for an account.
+- **5 current reservations per account** at most, even with simultaneous requests.
+- **A proof of work at sign-up**: the browser must find a number that gives a hash starting with 17 zero bits. It takes a
+  fraction of a second on a computer, once. A script has to pay it for every account.
+- **`robots.txt`** for honest robots. Others ignore it.
+
+I wrote a script that behaves like a bot. Out of 30 simultaneous reservations for 100 free spots, it gets 5. Inventing a
+different IP address for each request does not help. The first version failed this test: 68 logins passed instead of 60.
+The counters were in the Redis that writes every event to disk, which was too slow during a burst, so they moved to the
+in-memory one.
 
 ### In the cluster
 

@@ -12,8 +12,8 @@ Part of the [architecture documentation](ARCHITECTURE.md).
 |---|---|
 | `user-service` | Nobody can log in, and new reservations fail with 503. People already logged in stay so until their token expires, 15 minutes at most: they can cancel, and see parkings and notifications. |
 | `notification-service` | Everything else works. The notifications are created when it comes back. |
-| `redis` | Everything works, except the limit on wrong passwords. The notifications and the cancellations caused by a deletion wait for its return. |
-| `redis-cache` | Everything works. Reads are answered by the database. |
+| `redis` | Everything works. The notifications and the cancellations caused by a deletion wait for its return. |
+| `redis-cache` | Everything works, except the [limits against bots](SECURITY.md#bots) and on wrong passwords. Reads are answered by the database. |
 | `parking-service` | Parkings and reservations are unavailable. Users, vehicles and past notifications still work. |
 | `user-db` | Accounts, login and vehicles return 503, and so do new reservations. |
 | `parking-db` | Parkings, spots and reservations return 503. The cache can still answer some reads for 5 seconds. |
@@ -56,6 +56,7 @@ call, and reservations thanks to their key. Errors 4xx are never retried, since 
 | Gateway → service | 2 seconds to connect | Docker Compose: no. Kubernetes: twice, only if the request never reached the service |
 | `parking-service` → `user-service` (gRPC) | 3 seconds for all the attempts | Up to 4 attempts, from 0.2 to 1 second apart |
 | `parking-service` → `redis-cache` | 0.3 second | No: it reads the database, and leaves the cache alone for 5 seconds |
+| Services → `redis-cache` (counters) | 0.5 second | No: the request passes without being counted |
 | Outbox → Redis | 1 second to connect, 2 seconds to answer | Yes, every 2 seconds, without limit |
 | Listener → Redis | 2 seconds to connect | Yes, every 2 seconds, without limit |
 | Service → its database | 2 seconds to connect | No: the service returns 503 |

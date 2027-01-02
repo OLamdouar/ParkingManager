@@ -18,6 +18,8 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from proof import solve
+
 URL = (sys.argv[1] if len(sys.argv) > 1 else "https://127.0.0.1").rstrip("/")
 NAMESPACE = "parking-manager"
 RUN = uuid.uuid4().hex[:6]
@@ -182,6 +184,9 @@ def access_cookie(headers):
 
 def register(name):
     account = {"name": name, "email": f"{name}-{RUN}@example.com", "password": uuid.uuid4().hex}
+    status, _, _ = request("POST", "/api/auth/register", account)
+    check(status == 403, f"inscription sans le calcul anti-robots : refusée ({status})")
+    account["proof"] = solve(request("GET", "/api/auth/challenge")[1])
     _, user, headers = request("POST", "/api/auth/register", account)
     return user["id"], access_cookie(headers), headers
 

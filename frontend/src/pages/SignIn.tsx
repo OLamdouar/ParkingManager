@@ -76,7 +76,7 @@ export function SignIn() {
         )}
         {action.error && <ErrorNotice error={action.error} />}
         <button className="button button-wide" disabled={action.isPending}>
-          {creating ? 'Créer mon compte' : 'Se connecter'}
+          {register.isPending ? 'Vérification…' : creating ? 'Créer mon compte' : 'Se connecter'}
         </button>
         <button
           type="button"

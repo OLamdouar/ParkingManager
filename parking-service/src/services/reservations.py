@@ -2,9 +2,10 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
+from src import config
 from src.clients import cache, user_client
 from src.db import Session, paginate
 from src.errors import ConflictError, NotFoundError, UpstreamError
@@ -20,6 +21,7 @@ from src.services.parkings import (
 )
 
 VEHICLE_ALREADY_RESERVED = "Ce véhicule a déjà une réservation"
+RESERVATION_LOCK = 2  # numéro du verrou, différent de celui de db.py
 
 
 def _find_previous(key: Optional[str], parking_id: int, data: ReservationIn) -> Optional[Reservation]:
@@ -81,11 +83,18 @@ def _book_spot(
     """Choisit la place et enregistre la réservation et son événement, en une transaction."""
     vehicle_type = VehicleType(vehicle["vehicle_type"])
     with Session.begin() as db:
+        # Une personne à la fois : sinon, des demandes simultanées dépasseraient la limite
+        db.execute(select(func.pg_advisory_xact_lock(RESERVATION_LOCK, data.user_id)))
         parking = find_parking(db, parking_id, lock=True)
         if db.scalar(
             select(ReservationRow.id).where(ReservationRow.vehicle_id == data.vehicle_id)
         ):
             raise ConflictError(VEHICLE_ALREADY_RESERVED)
+        active = db.scalar(
+            select(func.count()).select_from(ReservationRow).where(ReservationRow.user_id == data.user_id)
+        )
+        if active >= config.MAX_ACTIVE_RESERVATIONS:
+            raise ConflictError(f"Vous avez déjà {active} réservations en cours, le maximum")
         # FOR UPDATE SKIP LOCKED : deux réservations simultanées, même depuis deux
         # instances du service, prennent forcément deux places différentes.
         spot = db.scalar(

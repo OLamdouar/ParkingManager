@@ -96,7 +96,7 @@ def create_admin() -> None:
 
 
 @lru_cache
-def _private_key() -> bytes:
+def private_key() -> bytes:
     return Path(config.JWT_PRIVATE_KEY_FILE).read_bytes()
 
 
@@ -109,7 +109,7 @@ def access_token(user: User) -> str:
         "iat": now,
         "exp": now + timedelta(seconds=config.ACCESS_TTL),
     }
-    return jwt.encode(claims, _private_key(), algorithm=ALGORITHM)
+    return jwt.encode(claims, private_key(), algorithm=ALGORITHM)
 
 
 def _token_hash(token: str) -> str:

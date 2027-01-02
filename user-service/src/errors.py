@@ -42,9 +42,15 @@ class ConflictError(ServiceError):
 class TooManyRequestsError(ServiceError):
     status_code = 429
 
+    def __init__(self, detail: str, retry_after: int | None = None) -> None:
+        super().__init__(detail)
+        self.retry_after = retry_after
+
 
 def _handle_service_error(request: Request, exc: ServiceError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    wait = getattr(exc, "retry_after", None)
+    headers = {"Retry-After": str(wait)} if wait else None
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=headers)
 
 
 def _handle_database_down(request: Request, exc: OperationalError) -> JSONResponse:

@@ -53,6 +53,7 @@ services:
     command: uvicorn src.main:app --host 0.0.0.0 --port 8001 --workers 2
     cpus: 2
     environment:
+      RATE_LIMITS: "off" # tout vient de la même adresse
       DATABASE_URL: postgresql+psycopg://user_service:dev@user-db:5432/users
       REDIS_URL: redis://redis:6379/0
     volumes: [jwt-private:/etc/jwt/private:ro, jwt-public:/etc/jwt/public:ro]
@@ -85,6 +86,7 @@ services:
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers ${WORKERS:?}
     cpus: ${CORES:?}
     environment:
+      RATE_LIMITS: "off"
       DATABASE_URL: postgresql+psycopg://parking_service:dev@parking-db:5432/parkings
       USER_SERVICE_GRPC_ADDR: user-service:50051
       REDIS_URL: redis://redis:6379/0

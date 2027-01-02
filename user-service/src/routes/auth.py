@@ -1,11 +1,12 @@
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Cookie, Response
+from fastapi import APIRouter, Cookie, Request, Response
 
-from src import config
+from src import config, rate_limit
 from src.routes.common import errors
-from src.schemas import Login, Registration, User
+from src.schemas import Challenge, Login, Registration, User
 from src.services import accounts as service
+from src.services import proof
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -46,13 +47,22 @@ def _connect(response: Response, user: User) -> User:
     return user
 
 
+@router.get("/challenge", summary="Calcul à faire avant de créer un compte (anti-robots)")
+def get_challenge() -> Challenge:
+    return Challenge(**proof.new_challenge())
+
+
 @router.post(
     "/register",
     status_code=201,
     summary="Créer un compte et se connecter",
-    responses=errors({409: "Email déjà utilisé"}),
+    responses=errors(
+        {403: "Calcul anti-robots absent ou faux", 409: "Email déjà utilisé", 429: "Trop d'inscriptions"}
+    ),
 )
-def register(data: Registration, response: Response) -> User:
+def register(data: Registration, request: Request, response: Response) -> User:
+    rate_limit.check("register", rate_limit.address(request), config.REGISTER_LIMIT)
+    proof.check(data.proof.challenge, data.proof.solution)
     return _connect(response, service.register(data))
 
 
@@ -61,8 +71,9 @@ def register(data: Registration, response: Response) -> User:
     summary="Se connecter",
     responses=errors({401: "Email ou mot de passe incorrect", 429: "Trop d'essais"}),
 )
-def log_in(data: Login, response: Response) -> User:
+def log_in(data: Login, request: Request, response: Response) -> User:
     """Répond avec deux cookies : un jeton de 15 minutes, et une session de 30 jours qui le renouvelle."""
+    rate_limit.check("login", rate_limit.address(request), config.LOGIN_LIMIT)
     return _connect(response, service.log_in(data))
 
 

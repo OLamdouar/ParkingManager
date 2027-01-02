@@ -88,7 +88,7 @@ kubectl -n parking-manager get secret admin-account -o go-template='{{.data.ADMI
 | `frontend` | Deployment | 2 | Sans état |
 | `user-db`, `parking-db`, `notification-db` | StatefulSet + volume | 1 | Les données survivent à la suppression du pod |
 | `redis` | Deployment + volume | 1 | Les événements en attente survivent à la suppression du pod |
-| `redis-cache` | Deployment | 1 | Cache des lectures : le perdre est sans conséquence |
+| `redis-cache` | Deployment | 1 | Cache des lectures et compteurs anti-robots : le perdre est sans conséquence |
 | `parking-manager` | Gateway Istio | | HTTPS, et mêmes routes que la gateway de Docker Compose |
 
 - Les images sont publiques sur [Docker Hub](https://hub.docker.com/u/achrafstdioh). Kubernetes utilise d'abord
@@ -140,6 +140,7 @@ relancer le script et réinstaller le fichier.
 | Protection | Où |
 |---|---|
 | Connexion par mot de passe (Argon2id) et jeton signé (JWT) ; chacun ne voit que ses données | `user-service/src/services/accounts.py`, `src/auth.py` de chaque service |
+| Limites contre les robots, comptées dans Redis, et calcul demandé à l'inscription | `src/rate_limit.py`, `user-service/src/services/proof.py` |
 | HTTPS pour le navigateur (HTTP est redirigé) | `k8s/istio/gateway.yaml` |
 | mTLS : échanges chiffrés entre les pods, avec une identité prouvée des deux côtés | `k8s/istio/mtls.yaml` |
 | Chaque service ne joint que ce dont il a besoin, vérifié sur l'identité et sur le réseau | `k8s/istio/authorization.yaml`, `k8s/base/network-policies.yaml` |
@@ -150,6 +151,27 @@ relancer le script et réinstaller le fichier.
 Le détail est dans [docs/SECURITY.md](docs/SECURITY.md), et les limites dans
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#4-known-limits). Docker Compose
 reste un environnement de développement : HTTP et mots de passe `dev`.
+
+## Voir la santé de l'application
+
+`kubectl` parle au dernier cluster utilisé : `kubectl config current-context` dit lequel.
+
+```bash
+kubectl -n parking-manager get pods               # READY 2/2 : le service et son proxy Istio sont prêts
+kubectl -n parking-manager get hpa                # autoscaling : processeur utilisé et nombre de pods
+kubectl -n parking-manager top pods               # processeur et mémoire de chaque pod
+kubectl -n parking-manager logs deploy/parking-service -c parking-service --tail=50
+```
+
+Sur Google Cloud, les mesures sont gardées et affichées en graphiques dans la
+[console](https://console.cloud.google.com/kubernetes/workload/overview?project=parkingmanager-mlsd-2027)
+(il faut un compte qui a accès au projet) :
+
+- Kubernetes Engine > Workloads > `parking-service` : processeur, mémoire, nombre de pods, journaux ;
+- Kubernetes Engine > Clusters > `parking-manager` > Observability : tout le cluster.
+
+Google les collecte avec son propre Prometheus. Le projet n'installe donc ni Prometheus, ni Grafana. Sur Docker Desktop,
+il n'y a pas de graphiques : seulement les commandes ci-dessus.
 
 ## Une base de données par service
 
@@ -227,6 +249,12 @@ Pannes : ce script arrête chaque composant à tour de rôle et vérifie qu'aucu
 ```bash
 docker compose up -d --build --wait
 python scripts/failure_test.py
+```
+
+Robots : ce script crée des comptes en série, réserve en masse et essaie des mots de passe. Il vérifie qu'il est arrêté.
+
+```bash
+python scripts/bot_test.py
 ```
 
 Charge : voir [load-tests/README.md](load-tests/README.md).

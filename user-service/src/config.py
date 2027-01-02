@@ -31,6 +31,17 @@ COOKIE_PATH = os.getenv("COOKIE_PATH", "/api")  # chemin de l'API vu par le navi
 MAX_LOGIN_FAILURES = int(os.getenv("MAX_LOGIN_FAILURES", "10"))
 LOGIN_FAILURE_WINDOW = int(os.getenv("LOGIN_FAILURE_WINDOW", "900"))
 
+# Compteurs, dans un Redis en mémoire (redis-cache). Sans réglage : celui des événements
+COUNTERS_URL = os.getenv("COUNTERS_URL", REDIS_URL)
+# Protection contre les robots. « off » : pour les tests de charge, où tout vient de la même adresse
+RATE_LIMITS = os.getenv("RATE_LIMITS", "on") == "on"
+# Nombre d'essais et durée en secondes, par adresse IP. Large : une école entière peut partager une adresse.
+LOGIN_LIMIT = (60, 600)
+REGISTER_LIMIT = (20, 3600)
+# Calcul demandé au navigateur avant une inscription : 2^17 essais en moyenne. 0 : aucun.
+PROOF_BITS = int(os.getenv("PROOF_BITS", "17"))
+PROOF_TTL = 600
+
 # Compte administrateur, créé au démarrage s'il n'existe pas
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
