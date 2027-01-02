@@ -18,6 +18,8 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
+from proof import solve
+
 PROJECT = sys.argv[1] if len(sys.argv) > 1 else "parking-manager"
 BASE = (sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8080") + "/api"  # pas localhost : +2 s par requête sous Windows
 MAX_WAIT = 5  # secondes, la limite de l'interface : même une erreur doit arriver avant
@@ -103,7 +105,12 @@ if call("POST", "/auth/login", admin_account, who="admin")[0] != 200:
 _, user = call(
     "POST",
     "/auth/register",
-    {"name": "Test de panne", "email": f"{run}@example.com", "password": uuid.uuid4().hex},
+    {
+        "name": "Test de panne",
+        "email": f"{run}@example.com",
+        "password": uuid.uuid4().hex,
+        "proof": solve(call("GET", "/auth/challenge")[1]),
+    },
 )
 _, parking = call(
     "POST", "/parkings", {"name": f"Panne {run}", "address": "-", "car_spots": 20}, who="admin"

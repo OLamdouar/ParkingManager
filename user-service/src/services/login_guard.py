@@ -8,12 +8,10 @@ import logging
 
 import redis
 
-from src import config
+from src import config, rate_limit
 from src.errors import TooManyRequestsError
 
 logger = logging.getLogger("user")
-
-_client = redis.Redis.from_url(config.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
 
 
 def _key(email: str) -> str:
@@ -22,7 +20,7 @@ def _key(email: str) -> str:
 
 def check(email: str) -> None:
     try:
-        failures = int(_client.get(_key(email)) or 0)
+        failures = int(rate_limit.client.get(_key(email)) or 0)
     except redis.RedisError as exc:
         logger.warning("Échecs de connexion non comptés : %s", exc)
         return
@@ -32,7 +30,7 @@ def check(email: str) -> None:
 
 def failed(email: str) -> None:
     try:
-        with _client.pipeline() as pipe:
+        with rate_limit.client.pipeline() as pipe:
             pipe.incr(_key(email))
             pipe.expire(_key(email), config.LOGIN_FAILURE_WINDOW)
             pipe.execute()
@@ -42,6 +40,6 @@ def failed(email: str) -> None:
 
 def succeeded(email: str) -> None:
     try:
-        _client.delete(_key(email))
+        rate_limit.client.delete(_key(email))
     except redis.RedisError:
         pass

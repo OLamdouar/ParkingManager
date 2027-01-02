@@ -1,4 +1,5 @@
 /** Client de l'API REST. Toutes les requêtes passent par la gateway, sous /api. */
+import { solveInBackground, type Challenge } from './proof'
 
 export type VehicleType = 'car' | 'motorcycle'
 export type SpotStatus = 'free' | 'occupied' | 'reserved'
@@ -227,7 +228,11 @@ export const newRequestKey = () =>
 
 export const api = {
   // Les cookies de connexion sont posés par le serveur, et invisibles pour ce code
-  register: (data: UserInput & { password: string }) => send<User>('POST', '/auth/register', data),
+  register: async (data: UserInput & { password: string }) => {
+    const question = await send<Challenge>('GET', '/auth/challenge')
+    const proof = { challenge: question.challenge, solution: await solveInBackground(question) }
+    return send<User>('POST', '/auth/register', { ...data, proof })
+  },
   logIn: (data: { email: string; password: string }) => send<User>('POST', '/auth/login', data),
   logOut: () => send<void>('POST', '/auth/logout'),
 

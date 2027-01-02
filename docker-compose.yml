@@ -33,7 +33,7 @@ services:
       timeout: 3s
       retries: 5
 
-  # Cache des lectures : rien sur le disque, le perdre est sans conséquence
+  # Cache des lectures et compteurs anti-robots : rien sur le disque, le perdre est sans conséquence
   redis-cache:
     image: redis:7-alpine
     command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
@@ -95,6 +95,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://user_service:dev@user-db:5432/users
       REDIS_URL: redis://redis:6379/0
+      COUNTERS_URL: redis://redis-cache:6379/0
       COOKIE_SECURE: "false"  # ici la gateway est en HTTP
       ADMIN_EMAIL: admin@example.com
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-dev-only}
@@ -129,6 +130,7 @@ services:
       USER_SERVICE_GRPC_ADDR: user-service:50051
       REDIS_URL: redis://redis:6379/0
       CACHE_URL: redis://redis-cache:6379/0
+      COUNTERS_URL: redis://redis-cache:6379/0
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:${PARKING_SERVICE_PORT:-8000}:8000"

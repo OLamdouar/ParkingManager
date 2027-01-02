@@ -39,6 +39,52 @@ sequenceDiagram
 - **The administrator account** is created at the first start from a Kubernetes secret. Registering never gives this
   right.
 
+## Bots
+
+A server only sees requests, and a script can send the same ones as a browser. So nothing here claims to recognise a human.
+The aim is that cheating becomes slow and expensive, while a normal person notices nothing.
+
+| Protection | Stops | Where |
+|---|---|---|
+| `robots.txt` | Honest robots, such as search engines. A malicious one ignores it. | `frontend/public/robots.txt` |
+| 60 logins per 10 minutes and 20 sign-ups per hour, per IP address | Trying passwords on many accounts, creating accounts in bulk | `user-service/src/rate_limit.py` |
+| A calculation before signing up | Creating accounts in bulk from many addresses | `user-service/src/services/proof.py` |
+| 20 reservation requests per 10 minutes, per account | A script that keeps trying | `parking-service/src/rate_limit.py` |
+| 5 current reservations per account | One person taking all the spots | `parking-service/src/services/reservations.py` |
+
+**Shared counters.** Each request adds 1 to a counter in `redis-cache`, which deletes itself at the end of its period. Above
+the limit, the answer is 429 with the time to wait. The counters are in Redis because each service runs several pods: with
+one counter per pod, 4 pods would allow 4 times the limit. They use the in-memory Redis, not the one that carries the
+events: that one writes everything to disk, and was too slow to count during a test attack.
+
+**Per account when possible, per address otherwise.** A whole school can share one IP address, so the limits per address are
+generous, and reservations are counted per account. The address is the last one in `X-Forwarded-For`, which the gateway
+writes itself: inventing others changes nothing. Redis only stores a hash of it.
+
+**The calculation (proof of work).** `user-service` gives the browser a signed question. The browser looks for a number such
+that the SHA-256 hash of the question and the number starts with 17 zero bits. It has to try about 130,000 of them, in the
+background. The server checks the answer with a single hash, and accepts it once.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant U as user-service
+    participant R as redis-cache
+    B->>U: GET /auth/challenge
+    U-->>B: Signed question, valid 10 minutes
+    B->>B: Try numbers until one fits
+    B->>U: POST /auth/register + the number
+    U->>R: Too many sign-ups from this address?
+    U->>U: Signature and number correct? (one hash)
+    U->>R: Already used?
+    U-->>B: 201, account created
+```
+
+**If `redis-cache` stops**, requests pass without the counters. The calculation and the 5 reservations still apply.
+
+[`scripts/bot_test.py`](../scripts/bot_test.py) behaves like a bot on the development setup: it creates accounts in bulk with
+made-up addresses, sends 30 reservations at once and tries passwords on 70 accounts.
+
 The rest of this page is about Kubernetes. Docker Compose is a development setup, with HTTP and simple passwords.
 
 ## Connections
@@ -53,7 +99,7 @@ flowchart LR
     P -->|"mTLS, port 50051"| U
     U -->|mTLS| UD[(user-db)]
     P -->|mTLS| PD[(parking-db)]
-    P -->|mTLS| C[(redis-cache)]
+    U & P -->|mTLS| C[(redis-cache)]
     N -->|mTLS| ND[(notification-db)]
     U & P & N -->|mTLS| R[(redis)]
 ```

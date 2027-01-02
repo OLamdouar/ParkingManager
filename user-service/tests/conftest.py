@@ -13,6 +13,8 @@ from sqlalchemy import make_url, text
 TEST_URL = make_url(
     os.getenv("TEST_DATABASE_URL", "postgresql+psycopg://user_service:dev@127.0.0.1:5433/users_test")
 )
+os.environ["RATE_LIMITS"] = "off"  # activées seulement dans test_robots.py
+os.environ["PROOF_BITS"] = "0"
 os.environ["DATABASE_URL"] = TEST_URL.render_as_string(hide_password=False)
 
 import tests.login  # noqa: E402,F401  (clé de test, avant src.config)

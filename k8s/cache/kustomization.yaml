@@ -1,4 +1,4 @@
-# Cache des lectures de parking-service. Un « component » s'ajoute à une application existante.
+# Redis en mémoire : cache des lectures de parking-service, et compteurs des limites contre les robots. Un « component » s'ajoute à une application existante.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:
@@ -12,4 +12,13 @@ patches:
         path: /spec/template/spec/containers/0/env/-
         value:
           name: CACHE_URL
+          value: "redis://:$(REDIS_PASSWORD)@redis-cache:6379/0"
+  - target:
+      kind: Deployment
+      name: (user|parking)-service
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: COUNTERS_URL
           value: "redis://:$(REDIS_PASSWORD)@redis-cache:6379/0"

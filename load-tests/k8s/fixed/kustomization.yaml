@@ -5,3 +5,14 @@ namespace: parking-load
 resources:
   - ../../../k8s/base
   - ../../../k8s/istio
+# Pas de limites contre les robots : toutes les demandes viennent de la même adresse
+patches:
+  - target:
+      kind: Deployment
+      name: (user|parking)-service
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: RATE_LIMITS
+          value: "off"

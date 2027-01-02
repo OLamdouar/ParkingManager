@@ -1,0 +1,8 @@
+# Pour les robots honnêtes, comme les moteurs de recherche. Un robot malveillant ignore ce fichier :
+# les vraies protections sont dans user-service et parking-service (docs/SECURITY.md).
+User-agent: *
+Disallow: /api/
+Disallow: /profil
+Disallow: /reservations
+Disallow: /vehicules
+Disallow: /notifications

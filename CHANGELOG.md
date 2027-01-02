@@ -3,6 +3,24 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.2.0 (2027-01-02)
+
+Protection against bots. **Kubernetes files changed**: run `kubectl apply -k k8s` (or `-k gke`) to update.
+
+### Added
+- Limits per IP address on logins (60 per 10 minutes) and sign-ups (20 per hour), and per account on reservation requests
+  (20 per 10 minutes). Above them: 429, with the time to wait. The counters are in `redis-cache`, shared by all the pods.
+- An account can hold 5 current reservations at most.
+- The browser solves a short calculation before creating an account (proof of work, `GET /auth/challenge`), which makes
+  creating accounts in bulk expensive.
+- `robots.txt`.
+- `scripts/bot_test.py` behaves like a bot and checks that it is stopped.
+- README: how to see the health of the application.
+
+### Changed
+- `POST /auth/register` needs a `proof`. Scripts that create accounts can use `scripts/proof.py`.
+- Wrong passwords are counted in `redis-cache` too. `user-service` may now connect to it.
+
 ## 3.1.0 (2027-01-01)
 
 Online on Google Cloud, and updated automatically.

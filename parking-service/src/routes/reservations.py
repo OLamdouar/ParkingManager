@@ -2,6 +2,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Header
 
+from src import config, rate_limit
 from src.auth import Admin, Caller, SignedIn, own_or_chosen
 from src.errors import NotFoundError
 from src.routes.common import Limit, Offset, errors
@@ -28,7 +29,8 @@ def _own_reservation(reservation_id: int, caller: Caller) -> Reservation:
     responses=errors(
         {
             404: "Parking, utilisateur ou véhicule introuvable",
-            409: "Aucune place libre, ou véhicule ayant déjà une réservation",
+            409: "Aucune place libre, véhicule déjà garé, ou trop de réservations en cours",
+            429: "Trop de demandes",
             502: "Réponse inattendue du service Utilisateurs",
             503: "Service Utilisateurs indisponible",
         }
@@ -45,6 +47,7 @@ def create_reservation(
     Avec l'en-tête `Idempotency-Key`, la même demande peut être envoyée plusieurs fois : elle
     ne crée qu'une réservation et renvoie toujours le premier résultat.
     """
+    rate_limit.check("reservation", caller.id, config.RESERVATION_LIMIT)
     booking = ReservationIn(user_id=caller.id, vehicle_id=data.vehicle_id)
     return service.create_reservation(parking_id, booking, idempotency_key)
 

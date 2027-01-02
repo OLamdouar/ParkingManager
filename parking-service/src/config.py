@@ -30,3 +30,10 @@ DATABASE_URL = os.getenv(
 
 # Clé publique qui vérifie les jetons de connexion (voir auth.py)
 JWT_PUBLIC_KEY_FILE = os.getenv("JWT_PUBLIC_KEY_FILE", "/etc/jwt/public/public.pem")
+
+# Compteurs, dans un Redis en mémoire (redis-cache). Sans réglage : celui des événements
+COUNTERS_URL = os.getenv("COUNTERS_URL", REDIS_URL)
+# Protection contre les robots. « off » : pour les tests de charge
+RATE_LIMITS = os.getenv("RATE_LIMITS", "on") == "on"
+RESERVATION_LIMIT = (20, 600)  # demandes par compte, et durée en secondes
+MAX_ACTIVE_RESERVATIONS = int(os.getenv("MAX_ACTIVE_RESERVATIONS", "5"))  # en cours, par compte

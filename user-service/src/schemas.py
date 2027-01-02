@@ -36,8 +36,21 @@ class UserUpdate(BaseModel):
     email: Email = None
 
 
+class Challenge(BaseModel):
+    challenge: str
+    bits: int
+
+
+class Proof(BaseModel):
+    """Réponse du navigateur à un `Challenge` (voir services/proof.py)."""
+
+    challenge: str = Field(default="", max_length=1000)
+    solution: int = Field(default=0, ge=0, le=2**53)
+
+
 class Registration(UserIn):
     password: str = Field(min_length=10, max_length=200)
+    proof: Proof = Proof()
 
 
 class Login(BaseModel):

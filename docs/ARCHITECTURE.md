@@ -35,7 +35,7 @@ keys at the first start and stops.
 | `gateway` (nginx) | Single entry point: sends each request to the right service | 8080 |
 | `frontend` (React) | Web interface | through the gateway |
 | `redis` | Carries the events between the services (Streams, kept on disk) | 6379 |
-| `redis-cache` | Keeps recent reads of `parking-service`, so that it asks its database less often | none |
+| `redis-cache` | In memory only: keeps recent reads of `parking-service`, and the counters that stop bots | none |
 | `user-db`, `parking-db`, `notification-db` | One PostgreSQL database per service | 5433, 5434, 5435 |
 
 ```mermaid
@@ -52,7 +52,8 @@ flowchart LR
     R -->|"user-events"| P
     U --> UD[(user-db)]
     P --> PD[(parking-db)]
-    P -->|"reads"| C[(redis-cache)]
+    P -->|"reads, counters"| C[(redis-cache)]
+    U -->|"counters"| C
     N --> ND[(notification-db)]
 ```
 
@@ -74,6 +75,12 @@ database again. It covers the list of parkings, their details, their free spots 
 - **Reservations never use it.** They always check the database, inside a transaction.
 - **It is optional.** If it stops, everything is read from the database. If a change happens while it is
   unreachable from one pod only, another pod can show the previous value for up to 5 seconds.
+
+### Protection against bots
+
+Nobody can take all the spots of an event with a script, or create accounts in bulk. The services count requests per
+address and per account in `redis-cache`, each account can hold 5 reservations at most, and the browser must solve a short
+calculation before creating an account. See [Security](SECURITY.md#bots).
 
 ### The installable app (PWA)
 
@@ -245,6 +252,8 @@ The deletion is therefore immediate, and the cancellation follows, usually in le
   addresses.
 - **Logging out does not cancel the current access token.** A copy of it would work until it expires, 15 minutes at
   most. The same goes for a removed administrator right. This is the price of not asking `user-service` each time.
+- **A patient bot can still get in.** The calculation at sign-up makes accounts expensive, it does not prove that a human is
+  there. Someone with many IP addresses gets one allowance per address. Reads are not limited.
 - **Someone can block another person's login** for 15 minutes by typing 10 wrong passwords. People already logged in
   are not affected.
 - **Profiles made before version 3 have no password**, so nobody can log in to them. Create a new account with
