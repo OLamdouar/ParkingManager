@@ -11,13 +11,13 @@ resources:
 images:
   - name: achrafstdioh/user-service
     newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/user-service
-    newTag: 3.3.1
+    newTag: 3.3.2
   - name: achrafstdioh/parking-service
     newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/parking-service
-    newTag: 3.3.1
+    newTag: 3.3.2
   - name: achrafstdioh/notification-service
     newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/notification-service
-    newTag: 3.3.1
+    newTag: 3.3.2
   - name: achrafstdioh/frontend
     newName: europe-west1-docker.pkg.dev/parkingmanager-mlsd-2027/parking-manager/frontend
-    newTag: 3.3.1
+    newTag: 3.3.2
