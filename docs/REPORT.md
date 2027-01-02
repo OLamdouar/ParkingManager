@@ -2,6 +2,7 @@
 
 **Distributed programming project, Master MLSD, January 2027**
 Achraf Aouam. The first version was written with Omar Lamdouar (see [Who did what](#who-did-what)).
+Live site: <https://parkingmanager.duckdns.org>
 Code: <https://github.com/OLamdouar/ParkingManager>
 Images: <https://hub.docker.com/u/achrafstdioh>
 
@@ -90,6 +91,7 @@ The full description starts in [ARCHITECTURE.md](ARCHITECTURE.md), which links t
 | Database | one PostgreSQL per service, each on its own persistent volume |
 | Front end | `frontend/`, React and TypeScript |
 | Security: RBAC, network policies, mTLS | `k8s/base/`, `k8s/istio/`, see [section 5](#5-security) |
+| Cloud deployment (bonus) | Google Kubernetes Engine, `terraform/`, `gke/`, see [section 8](#8-in-the-cloud) |
 
 ## 4. Kubernetes
 
@@ -118,7 +120,8 @@ cancel in someone else's name. Only an administrator can add, edit or delete par
 Only the connections the application needs are allowed. For example, `parking-service` can reach its own
 database, the two Redis and the gRPC port of `user-service`, and nothing else.
 
-- **HTTPS** at the gateway, with a self-signed certificate because the application runs on my machine.
+- **HTTPS** at the gateway. Online, the certificate comes from Let's Encrypt, so browsers trust it. On my machine, it is
+  self-signed.
 - **mTLS** between all the pods, through Istio: traffic is encrypted and each side proves its identity.
 - **Two independent checks of each connection**: network policies (which pod, which port) and Istio
   authorization rules (which identity).
@@ -130,7 +133,8 @@ database, the two Redis and the gRPC port of `user-service`, and nothing else.
 I verified it on the running cluster with a script of 66 checks. Temporary pods imitate `parking-service` with
 one protection missing at a time (no authorized label, no encryption, wrong identity): all their connections
 are refused, while the real identity reaches exactly its four destinations. Docker Desktop ignores network
-policies by default, which I only found by testing them, so the project installs the component that applies them.
+policies by default, which I only found by testing them, so the project installs the component that applies them. Google's
+cluster applies them by itself.
 
 ## 6. Tests and continuous integration
 
@@ -213,7 +217,42 @@ uses 0.35 core instead of more than 1.
 
 All the measurements are in [`load-tests/results`](../load-tests/results).
 
-## 8. How to run it
+## 8. In the cloud
+
+The application is online at <https://parkingmanager.duckdns.org>, on Google Kubernetes Engine.
+
+**The infrastructure is code.** Terraform creates everything: the private network, the cluster (2 machines, more if needed),
+a fixed IP address, the image registry, the access for GitHub, and a budget alert. `terraform destroy` removes it, and the
+same files can create it again.
+
+**The same Kubernetes files run on my laptop and on Google Cloud.** `gke/` only changes where the images come from and lets
+GitHub update the services.
+
+### Automatic deployment
+
+Publishing a version only takes a Git tag. GitHub Actions does the rest, in about 3 minutes for version 3.1.0:
+
+```mermaid
+flowchart LR
+    T["Git tag v3.1.0"] --> C["Tests and checks"]
+    C --> I["Build and scan<br/>the 4 images"]
+    I --> R["Google image<br/>registry"]
+    R --> D["Replace the pods<br/>one by one"]
+    D --> Q{"Pods ready and<br/>site answering?"}
+    Q -->|yes| O["New version online"]
+    Q -->|no| B["Previous version<br/>restored"]
+```
+
+- **No password to steal.** GitHub holds no Google key. It proves its identity with a token that lasts a few minutes, and
+  Google only accepts it for a version tag of this repository.
+- **Few rights.** In the cluster, GitHub can change the four services. It cannot read the secrets or touch the databases.
+- **The site stays open** during an update: old pods only stop once the new ones are ready.
+
+### Limits
+
+The cluster is in a single zone and each database has a single pod, to keep the cost low. If that zone fails, the site stops.
+
+## 9. How to run it
 
 With Docker Compose, then open <http://localhost:8080>:
 
