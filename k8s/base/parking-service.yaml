@@ -16,6 +16,17 @@ spec:
       labels:
         app: parking-service
     spec:
+      # Un pod par machine si possible : la panne d'une machine n'arrête pas le service.
+      # ScheduleAnyway : s'il manque de la place, un pod mal placé vaut mieux qu'un pod absent.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: parking-service
+          # Pendant une mise à jour, ne compter que les nouveaux pods
+          matchLabelKeys: ["pod-template-hash"]
       serviceAccountName: parking-service
       securityContext:
         runAsNonRoot: true
