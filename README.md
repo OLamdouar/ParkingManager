@@ -44,7 +44,7 @@ docker compose down -v             # tout arrêter et EFFACER les bases
 - Une modification dans un dossier `src/` est prise en compte sans reconstruire l'image.
 - Après un changement de dépendances (`requirements.txt`, `package.json`), relancer avec `--build`.
 - Les tables sont créées au démarrage. Une nouvelle colonne dans une table existante doit être ajoutée à
-  la main (voir `UPGRADES` dans le `src/db.py` de `user-service` ou de `notification-service`).
+  la main (voir la liste des `ALTER TABLE` dans le `src/db.py` du service).
 - Tester depuis un téléphone du même réseau Wi-Fi : démarrer avec `GATEWAY_HOST=0.0.0.0` et un autre
   `ADMIN_PASSWORD` (utilisé à la création du compte), puis ouvrir `http://<adresse IP de l'ordinateur>:8080`. Pour
   installer l'application sur le téléphone, il faut HTTPS : voir [Sur un téléphone](#sur-un-téléphone).

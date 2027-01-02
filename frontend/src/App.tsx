@@ -10,6 +10,7 @@ import { Parkings } from './pages/Parkings'
 import { Profile } from './pages/Profile'
 import { Reservations } from './pages/Reservations'
 import { SignIn } from './pages/SignIn'
+import { TicketCheck } from './pages/TicketCheck'
 import { Vehicles } from './pages/Vehicles'
 import { useNotifications } from './queries'
 import { useSession } from './session'
@@ -73,6 +74,7 @@ export function App() {
           <Route path="/" element={<Parkings />} />
           <Route path="/parkings/:id" element={<ParkingDetail />} />
           <Route path="/reservations" element={<Reservations key={userId} />} />
+          <Route path="/billet/:code?" element={<TicketCheck />} />
           <Route path="/vehicules" element={<Vehicles key={userId} />} />
           <Route path="/notifications" element={<Notifications key={userId} />} />
           <Route path="/profil" element={user ? <Profile user={user} /> : <SignIn />} />

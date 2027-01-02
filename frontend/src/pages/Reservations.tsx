@@ -1,6 +1,8 @@
+import { QrCode } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Reservation } from '../api'
+import { Ticket } from '../components/Ticket'
 import { Confirm, Empty, ErrorNotice, Loading, NeedSignIn, Plate } from '../components/ui'
 import { useAction, useParkings, useReservations } from '../queries'
 import { useSession } from '../session'
@@ -9,6 +11,7 @@ export function Reservations() {
   const { userId } = useSession()
   const { data, error, refetch } = useReservations(userId)
   const parkings = useParkings()
+  const [shown, setShown] = useState<Reservation | null>(null)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
   const cancel = useAction((r: Reservation) => api.cancelReservation(r.id), {
     success: (_, r) => `Réservation annulée, la place ${r.spot_number} est libre`,
@@ -46,12 +49,22 @@ export function Reservations() {
                 <Link to={`/parkings/${r.parking_id}`}>{parkingName(r.parking_id)}</Link>
                 <Plate>{r.plate}</Plate>
               </span>
-              <button type="button" className="button button-text-danger" onClick={() => { cancel.reset(); setCancelling(r) }}>
-                Annuler
-              </button>
+              <span className="actions row-actions">
+                {r.code && (
+                  <button type="button" className="button button-quiet" onClick={() => setShown(r)}>
+                    <QrCode size={18} aria-hidden="true" /> Billet
+                  </button>
+                )}
+                <button type="button" className="button button-text-danger" onClick={() => { cancel.reset(); setCancelling(r) }}>
+                  Annuler
+                </button>
+              </span>
             </li>
           ))}
         </ul>
+      )}
+      {shown?.code && (
+        <Ticket reservation={shown} code={shown.code} parking={parkingName(shown.parking_id)} onClose={() => setShown(null)} />
       )}
       {cancelling && (
         <Confirm

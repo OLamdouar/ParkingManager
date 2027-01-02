@@ -28,6 +28,16 @@ network and still shows your reserved spot, which is useful in an underground ca
 |---|---|---|
 | <img src="images/mobile.png" alt="Mobile view" width="240"> | <img src="images/sign-up.png" alt="Sign-up page" width="240"> | <img src="images/offline.png" alt="Reservations shown without a network" width="240"> |
 
+### The ticket
+
+Each reservation has a ticket with a QR code, drawn by the browser itself, so it also appears without a network. At the
+entrance, an administrator scans it with a phone and sees whether it is valid. A cancelled ticket is refused at once. The
+code is random, so nobody can make up a ticket from a reservation number.
+
+| The driver's ticket | Checked at the entrance | After cancelling |
+|---|---|---|
+| <img src="images/ticket.png" alt="Ticket with its QR code" width="240"> | <img src="images/ticket-valid.png" alt="Valid ticket" width="240"> | <img src="images/ticket-refused.png" alt="Refused ticket" width="240"> |
+
 ## 2. Architecture
 
 Three microservices in Python (FastAPI), each with its own PostgreSQL database, and a React interface
@@ -265,6 +275,20 @@ flowchart LR
   Google only accepts it for a version tag of this repository.
 - **Few rights.** In the cluster, GitHub can change the four services. It cannot read the secrets or touch the databases.
 - **The site stays open** during an update: old pods only stop once the new ones are ready.
+
+### Watching it react to a spike
+
+`load-tests/online.py` sends 250 reads per second to the live site for 2 minutes, without creating anything, and records
+what Kubernetes does:
+
+![Requests, processor use and pods during the spike](images/online-spike.png)
+
+- **No request failed**, out of 32,174. Half the answers took less than 18 ms and 95% less than 87 ms, network included.
+- Processor use went above the limit of 70%, so Kubernetes added a third `parking-service` pod, ready about 55 seconds
+  after the start of the spike.
+
+Google also keeps these measurements and draws them in its console. `kubectl get hpa` and `kubectl top pods` show them in a
+terminal.
 
 ### Limits
 

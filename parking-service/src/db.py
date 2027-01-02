@@ -38,14 +38,22 @@ class Base(DeclarativeBase):
 
 
 def create_tables() -> None:
-    """Crée les tables manquantes. Ne modifie pas une table qui existe déjà."""
-    from src import models  # noqa: F401  (déclare les tables)
+    """Crée les tables manquantes et ajoute les nouvelles colonnes, sans perdre de données."""
+    from src import models  # déclare les tables
+
+    # Colonnes ajoutées après la première version : create_all ne modifie pas une table existante
+    upgrades = (
+        "ALTER TABLE reservations ADD COLUMN IF NOT EXISTS code VARCHAR(12) NOT NULL UNIQUE "
+        f"DEFAULT {models.NEW_CODE}",
+    )
 
     with engine.begin() as connection:
         # Plusieurs pods peuvent démarrer en même temps : un seul à la fois crée les tables.
         # Le verrou est libéré à la fin de la transaction.
         connection.execute(text("SELECT pg_advisory_xact_lock(1)"))
         Base.metadata.create_all(connection)
+        for statement in upgrades:
+            connection.execute(text(statement))
 
 
 def ping() -> None:

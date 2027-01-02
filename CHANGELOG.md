@@ -3,6 +3,18 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.3.0 (2027-01-02)
+
+A ticket with a QR code for each reservation.
+
+### Added
+- "Billet" shows the QR code of a reservation, with a short code below in case it cannot be scanned. The browser draws it,
+  so it also works without a network.
+- `/billet`: an administrator checks a ticket by scanning it with a phone, or by typing its code. A cancelled reservation
+  is refused.
+- `GET /reservations/code/{code}`. Reservations already made get a code when the service starts.
+- `load-tests/online.py` sends a spike of reads to the live site and draws how Kubernetes reacts.
+
 ## 3.2.0 (2027-01-02)
 
 Protection against bots. **Kubernetes files changed**: run `kubectl apply -k k8s` (or `-k gke`) to update.

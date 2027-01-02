@@ -26,7 +26,8 @@ RESERVATION_CANCELLED = "reservation.cancelled"
 
 def reservation_event(reservation: Reservation, parking_name: str, **extra) -> dict:
     """Contenu complet : le destinataire n'a pas besoin de rappeler ce service."""
-    data = reservation.model_dump(mode="json")
+    # Le code du billet reste ici : les autres services n'en ont pas besoin
+    data = reservation.model_dump(mode="json", exclude={"code"})
     return {"reservation_id": data.pop("id"), "parking_name": parking_name, **data, **extra}
 
 

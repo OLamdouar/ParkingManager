@@ -93,3 +93,4 @@ class Reservation(BaseModel):
     vehicle_id: int
     plate: str
     vehicle_type: VehicleType
+    code: str = ""  # du billet. Vide : réponse gardée par une version plus ancienne
