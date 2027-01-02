@@ -249,7 +249,9 @@ The deletion is therefore immediate, and the cancellation follows, usually in le
   are not affected.
 - **Profiles made before version 3 have no password**, so nobody can log in to them. Create a new account with
   another email.
-- **The HTTPS certificate is self-signed**, so browsers show a warning. A public domain would get a real one.
+- **On a local cluster, the HTTPS certificate is self-signed**, so browsers show a warning. Online, Let's Encrypt provides a
+  real one.
+- **Online, everything is in one zone** of Google Cloud, with one pod per database. If that zone fails, the site stops.
 - **Secrets are not encrypted inside the cluster's own storage.** RBAC prevents reading them, but an
   administrator of the machine can.
 - **The three services share one Redis password**, and outgoing connections to the internet are not filtered.
