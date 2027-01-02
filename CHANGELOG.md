@@ -3,6 +3,17 @@
 Notable changes in each version, newest first. Version numbers follow
 [semantic versioning](https://semver.org/). Each date is the day the version's last change was made.
 
+## 3.3.2 (2027-01-02)
+
+The rule of 3.3.1 is now strict. **Kubernetes files changed**: run `kubectl apply -k k8s` (or `-k gke`) to update.
+
+### Fixed
+- In 3.3.1, the two `parking-service` pods still ended up together, because the other machine was almost full. Kubernetes
+  must now spread the pods of each service, and may add a machine to do so.
+
+### Changed
+- `notification-service` reserves 0.1 core instead of 0.25, which makes that room. It still scales at the same use.
+
 ## 3.3.1 (2027-01-02)
 
 The pods of a service run on different machines. **Kubernetes files changed**: run `kubectl apply -k k8s` (or `-k gke`) to

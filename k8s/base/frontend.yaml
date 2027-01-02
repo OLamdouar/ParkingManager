@@ -15,12 +15,14 @@ spec:
       labels:
         app: frontend
     spec:
-      # Un pod par machine si possible : la panne d'une machine n'arrête pas le service.
-      # ScheduleAnyway : s'il manque de la place, un pod mal placé vaut mieux qu'un pod absent.
+      # Les pods sont répartis sur les machines : la panne de l'une n'arrête pas le service.
+      # DoNotSchedule : sinon, une machine presque pleine suffit à les remettre tous sur l'autre.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          # Une machine en panne ne compte plus : ses pods peuvent repartir ailleurs
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
               app: frontend

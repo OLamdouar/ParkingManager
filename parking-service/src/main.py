@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
     stop_event.set()
 
 
-app = FastAPI(title="Parking Service", version="3.3.1", lifespan=lifespan)
+app = FastAPI(title="Parking Service", version="3.3.2", lifespan=lifespan)
 
 register_error_handlers(app)
 app.include_router(health.router)
